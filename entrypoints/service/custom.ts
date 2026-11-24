@@ -1,19 +1,22 @@
+import { translationEndpoint } from '../utils/endpoint';
 import {commonMsgTemplate} from "../utils/template";
 import {method} from "../utils/constant";
 import {services} from "@/entrypoints/utils/option";
-import {config} from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 import {contentPostHandler} from "@/entrypoints/utils/check";
 
-async function custom(message: any) {
+async function custom(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
 
     let headers = new Headers();
     headers.append('Content-Type', 'application/json');
-    headers.append('Authorization', `Bearer ${config.token[services.custom]}`);
+    headers.append('Authorization', `Bearer ${settings.token[services.custom]}`);
 
-    const resp = await fetch(config.custom, {
+    const resp = await fetch(translationEndpoint(settings), {
+        signal,
         method: method.POST,
         headers: headers,
-        body: commonMsgTemplate(message.origin)
+        body: commonMsgTemplate(message.origin, settings)
     });
 
     if (resp.ok) {

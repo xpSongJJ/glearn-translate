@@ -14,7 +14,13 @@ import newapi from "./newapi";
 import azureOpenai from "./azure-openai";
 import hunyuanTranslation from "./hunyuan-translation";
 
-type ServiceFunction = (message: any) => Promise<any>;
+import type { Config } from "../utils/model";
+
+export interface TranslationRequest {
+    origin: string;
+}
+
+type ServiceFunction = (message: TranslationRequest, settings: Config, signal?: AbortSignal) => Promise<string>;
 type ServiceMap = {[key: string]: ServiceFunction;};
 
 export const _service: ServiceMap = {

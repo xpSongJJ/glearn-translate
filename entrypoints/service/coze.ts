@@ -1,22 +1,24 @@
-import {Config} from "../utils/model";
-import {method, urls} from "../utils/constant";
+import { translationEndpoint } from '../utils/endpoint';
+import {method} from "../utils/constant";
 import {cozeTemplate} from "@/entrypoints/utils/template";
-import {config} from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 
-async function coze( message: any) {
+async function coze(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
     // 构建请求头
     let headers = new Headers();
     headers.append('Content-Type', 'application/json');
-    headers.append('Authorization', `Bearer ${config.token[config.service]}`);
+    headers.append('Authorization', `Bearer ${settings.token[settings.service]}`);
 
     // 判断是否使用代理
-    let url: string = config.proxy[config.service] ? config.proxy[config.service] : urls[config.service];
+    let url: string = translationEndpoint(settings);
 
     // 发起 fetch 请求
     const resp = await fetch(url, {
+        signal,
         method: method.POST,
         headers: headers,
-        body: cozeTemplate(message.origin)
+        body: cozeTemplate(message.origin, settings)
     });
 
     if (resp.ok) {

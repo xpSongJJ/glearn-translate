@@ -1,23 +1,19 @@
+import { translationEndpoint } from '../utils/endpoint';
 import {method} from "../utils/constant";
 import {geminiMsgTemplate} from "../utils/template";
-import {customModelString} from "../utils/option";
-import {config} from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 
 
-async function gemini(message: any) {
+async function gemini(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
 
-    let model = config.model[config.service] === customModelString ? config.customModel[config.service] : config.model[config.service]
-
-    // 判断是否使用代理
-    let url: string = config.proxy[config.service] ?
-        config.proxy[config.service] : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${config.token[config.service]}`;
-
-    const endpoint = new URL(url);
-    if (!endpoint.searchParams.has('key')) endpoint.searchParams.set('key', config.token[config.service] || '');
+    const endpoint = new URL(translationEndpoint(settings));
+    if (!endpoint.searchParams.has('key')) endpoint.searchParams.set('key', settings.token[settings.service] || '');
     const resp = await fetch(endpoint.toString(), {
+        signal,
         method: method.POST,
         headers: {'Content-Type': 'application/json'},
-        body: geminiMsgTemplate(message.origin),
+        body: geminiMsgTemplate(message.origin, settings),
     });
     if (resp.ok) {
         let result = await resp.json();

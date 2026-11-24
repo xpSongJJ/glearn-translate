@@ -1,28 +1,31 @@
-import {method, urls} from "../utils/constant";
+import { translationEndpoint } from '../utils/endpoint';
+import {method} from "../utils/constant";
 import {commonMsgTemplate} from "../utils/template";
-import {config} from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 import {contentPostHandler} from "@/entrypoints/utils/check";
 import { services } from "../utils/option";
 
-async function common(message: any) {
+async function common(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
     try {
 
         const headers = new Headers({
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${config.token[config.service]}`
+            'Authorization': `Bearer ${settings.token[settings.service]}`
         });
 
-        if(config.service === services.openrouter){
+        if(settings.service === services.openrouter){
             headers.append('HTTP-Referer', 'https://fluent.thinkstu.com');
             headers.append('X-Title', 'Glearn');
         }
                 
-        const url = config.proxy[config.service] || urls[config.service];
+        const url = translationEndpoint(settings);
 
         const resp = await fetch(url, {
+            signal,
             method: method.POST,
             headers,
-            body: commonMsgTemplate(message.origin)
+            body: commonMsgTemplate(message.origin, settings)
         });
 
         if (!resp.ok) {

@@ -10,14 +10,33 @@ const { build } = createRequire(require.resolve('vite'))('esbuild');
 const root = resolve('.');
 const temp = await mkdtemp(join(tmpdir(), 'glearn-tests-'));
 const bundle = join(temp, 'modules.mjs');
+const stored = new Map();
+const storageListeners = new Map();
+let cacheWriteFailure = false;
+globalThis.testStorage = {
+  async getItem(key) { return structuredClone(stored.get(key) ?? null); },
+  async setItem(key, value) {
+    if (key === 'local:translationCache' && cacheWriteFailure) throw new DOMException('Storage is full', 'QuotaExceededError');
+    stored.set(key, structuredClone(value));
+    storageListeners.get(key)?.(value);
+  },
+  async removeItem(key) {
+    stored.delete(key);
+    storageListeners.get(key)?.(null);
+  },
+  watch(key, listener) {
+    storageListeners.set(key, listener);
+    return () => storageListeners.delete(key);
+  },
+};
 try {
   await build({
-    stdin: { contents: `export * from './entrypoints/utils/config'; export * from './entrypoints/utils/option'; export * from './entrypoints/utils/check'; export * from './entrypoints/utils/endpoint'; export * from './entrypoints/utils/sse'; export * from './entrypoints/utils/template'; export * from './entrypoints/utils/translateApi'; export * from './entrypoints/utils/clipboard'; export * from './entrypoints/utils/backgroundClipboard'; export * from './entrypoints/utils/translationError'; export * from './entrypoints/utils/common'; export * from './entrypoints/utils/cache'; export * from './entrypoints/utils/translationQuality'; export { browser as testBrowser } from 'wxt/browser'; export { default as background } from './entrypoints/background';`, resolveDir: root },
+    stdin: { contents: `export * from './entrypoints/utils/config'; export * from './entrypoints/utils/option'; export * from './entrypoints/utils/check'; export * from './entrypoints/utils/endpoint'; export * from './entrypoints/utils/modelFetcher'; export * from './entrypoints/utils/sse'; export * from './entrypoints/utils/template'; export * from './entrypoints/utils/translateApi'; export * from './entrypoints/utils/clipboard'; export * from './entrypoints/utils/backgroundClipboard'; export * from './entrypoints/utils/translationError'; export * from './entrypoints/utils/common'; export * from './entrypoints/utils/cache'; export * from './entrypoints/utils/legacyCache'; export * from './entrypoints/utils/translationQuality'; export { browser as testBrowser } from 'wxt/browser'; export { default as background } from './entrypoints/background';`, resolveDir: root },
     outfile: bundle, bundle: true, platform: 'node', format: 'esm', alias: { '@': root },
     plugins: [{ name: 'extension-mocks', setup(build) {
       build.onResolve({ filter: /^(@wxt-dev\/storage|wxt\/browser|wxt\/utils\/define-background)$/ }, args => ({ path: args.path, namespace: 'mock' }));
       build.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: args.path === '@wxt-dev/storage'
-        ? 'export const storage = { getItem: async () => null, setItem: async () => {}, watch: () => () => {} };'
+        ? 'export const storage = globalThis.testStorage;'
         : args.path === 'wxt/browser'
         ? 'export const browser = { runtime: { id: "test-extension", onMessage: { addListener() {} }, onConnect: { addListener(fn) { globalThis.testOnConnect = fn; } } } };'
         : 'export const defineBackground = value => value;' }));
@@ -185,25 +204,33 @@ try {
     assert.equal(await m.translateWithQualityCheck({ origin: 'service', target: 'en', enabled: true, request: async () => inline }), expected);
     assert.equal(await m.translateWithQualityCheck({ origin: 'service', target: 'zh-Hans', enabled: false, request: async () => inline }), inline);
   });
-  test('提示词和方向规则升级后不复用旧缓存；自定义提示词变更仍隔离缓存', () => {
-    Object.assign(m.config, m.normalizeConfig({ service: 'deepseek', customModel: { deepseek: 'test' }, useCache: true }));
-    const previousStorage = globalThis.localStorage;
-    const entries = new Map();
-    globalThis.localStorage = { getItem: key => entries.get(key) ?? null, setItem: (key, value) => entries.set(key, value) };
-    try {
-      m.cache.localSet('instant', 'old result');
-      const currentKey = [...entries.keys()][0];
-      entries.clear();
-      const legacyKey = currentKey.replace('2026-10-17-pos-lines_', '2026-10-17_');
-      assert.notEqual(currentKey, legacyKey);
-      entries.set(legacyKey, 'instant');
-      assert.equal(m.cache.localGet('instant'), null);
-      m.cache.localSet('instant', 'instant /ˈɪnstənt/\nadj. 立即的');
-      assert.match(m.cache.localGet('instant'), /立即/);
-      m.config.to = 'en'; assert.equal(m.cache.localGet('instant'), null);
-      m.config.to = ''; m.config.user_role.deepseek = 'custom';
-      assert.equal(m.cache.localGet('instant'), null);
-    } finally { globalThis.localStorage = previousStorage; }
+  test('缓存使用扩展存储，按模型、凭据、目标语言和提示词隔离', async () => {
+    await m.clearTranslationCache();
+    const settings = m.normalizeConfig({ service: 'custom' });
+    const source = 'Unique private source';
+    const cached = await m.openTranslationCache(settings, source);
+    assert.equal(cached.result, undefined);
+    cached.store('译文');
+    assert.equal((await m.openTranslationCache(settings, source)).result, '译文');
+    const entries = stored.get('local:translationCache');
+    assert.match(entries[0].key, /^[a-f0-9]{64}$/);
+    assert.ok(!JSON.stringify(entries).includes(source));
+    for (const patch of [
+      { to: 'ja' },
+      { token: { custom: 'another-account' } },
+      { model: { custom: 'another-model' } },
+      { user_role: { custom: 'another prompt' } },
+      { custom: 'http://localhost:3000/v1/chat/completions' },
+    ]) {
+      assert.equal((await m.openTranslationCache(m.mergeConfigPatch(settings, patch), source)).result, undefined);
+    }
+    assert.equal(await m.openTranslationCache(m.mergeConfigPatch(settings, { useCache: false }), source), undefined);
+    m.invalidatePendingCacheWrites();
+    cached.store('关闭缓存之前的请求不能写入');
+    assert.equal((await m.openTranslationCache(settings, source)).result, '译文');
+    await m.clearTranslationCache();
+    cached.store('清除之前的请求不能写入');
+    assert.equal((await m.openTranslationCache(settings, source)).result, undefined);
   });
   test('旧机器服务迁移到已配置的 AI，保留模型与密钥，移除旧功能', () => {
     const config = m.normalizeConfig({ on: true, service: 'microsoft', autoTranslate: true, hotkey: 'Control', token: { microsoft: 'legacy', openai: 'test-key' }, model: { openai: 'test-model' }, display: 0 });
@@ -240,13 +267,13 @@ try {
     await assert.rejects(async () => { for await (const event of m.openaiSSEStream(new Response('data: {"error":{"message":"额度不足"}}\n'))) {} }, /额度不足/);
   });
   test('API 地址复用旧代理配置，恢复默认清除覆盖，切换服务保持各自地址', () => {
-    const settings = m.normalizeConfig({ service: 'deepseek', proxy: { deepseek: 'https://gateway.test/chat/completions' } });
+    let settings = m.normalizeConfig({ service: 'deepseek', proxy: { deepseek: 'https://gateway.test/chat/completions' } });
     assert.equal(m.configuredApiAddress(settings), 'https://gateway.test/chat/completions');
     assert.equal(m.translationEndpoint(settings), m.configuredApiAddress(settings));
-    m.setApiAddress(settings, m.defaultApiAddress(settings));
+    settings = m.mergeConfigPatch(settings, m.apiAddressPatch(settings, m.defaultApiAddress(settings)));
     assert.equal(settings.proxy.deepseek, '');
     assert.equal(m.configuredApiAddress(settings), 'https://api.deepseek.com/chat/completions');
-    m.setApiAddress(settings, 'https://gateway.test/deepseek/chat/completions');
+    settings = m.mergeConfigPatch(settings, m.apiAddressPatch(settings, 'https://gateway.test/deepseek/chat/completions'));
     settings.service = 'claude';
     assert.equal(m.configuredApiAddress(settings), 'https://api.anthropic.com/v1/messages');
     settings.service = 'deepseek';
@@ -255,7 +282,7 @@ try {
     // Provider-specific settings do not inherit another service's address.
     assert.equal(m.defaultApiAddress(settings), '');
     settings.service = m.services.azureOpenai;
-    m.setApiAddress(settings, 'https://resource.test/openai/deployments/demo/chat/completions?api-version=test');
+    settings = m.mergeConfigPatch(settings, m.apiAddressPatch(settings, 'https://resource.test/openai/deployments/demo/chat/completions?api-version=test'));
     assert.equal(m.configuredApiAddress(settings), settings.azureOpenaiEndpoint);
     assert.equal(m.defaultApiAddress(settings), '');
   });
@@ -370,14 +397,28 @@ try {
     assert.equal(m.normalizeConfig({ on: false, service: 'custom', customModel: { custom: 'test' } }).on, true);
   });
   m.background.main();
+  await m.translationSettings();
   async function translateWith(service, response, overrides = {}) {
-    Object.assign(m.config, m.normalizeConfig({ service, token: { [service]: 'test-key' }, model: { [service]: 'test-model' }, custom: 'http://localhost:11434/v1/chat/completions', newApiUrl: 'https://example.com/v1', azureOpenaiEndpoint: 'https://test.openai.azure.com/openai/deployments/test/chat/completions?api-version=test' }));
-    Object.assign(m.config, overrides);
-    const messages = []; let listener;
-    const port = { name: 'translate-stream', postMessage: data => messages.push(data), onMessage: { addListener: fn => { listener = fn; } }, onDisconnect: { addListener() {}, removeListener() {} } };
+    const settings = m.normalizeConfig({
+      service, token: { [service]: 'test-key' }, model: { [service]: 'test-model' },
+      custom: 'http://localhost:11434/v1/chat/completions', newApiUrl: 'https://example.com/v1',
+      azureOpenaiEndpoint: 'https://test.openai.azure.com/openai/deployments/test/chat/completions?api-version=test',
+      useCache: false, ...overrides,
+    });
+    await globalThis.testStorage.setItem('local:config', JSON.stringify(settings));
+    const messages = [];
+    let listener, disconnect;
+    const port = {
+      name: 'translate-stream', postMessage: data => messages.push(data),
+      onMessage: { addListener: fn => { listener = fn; } },
+      onDisconnect: { addListener: fn => { disconnect = fn; }, removeListener() {} },
+    };
     let request;
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = async (url, options) => { request = { url, options }; return typeof response === 'function' ? response(request) : response; };
+    globalThis.fetch = async (url, options) => {
+      request = { url, options, disconnect };
+      return typeof response === 'function' ? response(request) : response;
+    };
     try { globalThis.testOnConnect(port); await listener({ origin: 'A test sentence.' }); }
     finally { globalThis.fetch = originalFetch; }
     return { request, messages };
@@ -421,11 +462,7 @@ try {
     const custom = await translateWith('deepseek', response, { user_role: { deepseek: 'My custom prompt' } });
     assert.equal(count, 1); assert.equal(custom.messages.at(-1).result, 'A test sentence.');
   });
-  test('前端纠正流会清除旧文本，最终结果及缓存仅含纠正后的译文', async () => {
-    Object.assign(m.config, m.normalizeConfig({ service: 'custom', customModel: { custom: 'test-model' }, useCache: true }));
-    const previousStorage = globalThis.localStorage;
-    const entries = new Map();
-    globalThis.localStorage = { getItem: key => entries.get(key) ?? null, setItem: (key, value) => entries.set(key, value) };
+  test('前端纠正流会清除旧文本并以最终文字结束', async () => {
     m.testBrowser.runtime.connect = () => {
       let listener;
       queueMicrotask(() => listener({ ready: true }));
@@ -438,21 +475,146 @@ try {
         }); },
       };
     };
-    try {
-      let displayed = '';
-      const result = await m.translateTextStream('hello', 'Test', (chunk, reset) => { displayed = reset ? '' : displayed + chunk; });
-      assert.equal(displayed, '正确译文'); assert.equal(result, '正确译文');
-      assert.equal(m.cache.localGet('hello'), '正确译文');
-      await assert.rejects(m.translateTextStream('failure', 'Test', () => {}), /未按目标语言/);
-      assert.equal(m.cache.localGet('failure'), null);
-      assert.equal([...entries.values()].includes('wrong'), false);
-    } finally { globalThis.localStorage = previousStorage; }
+    let displayed = '';
+    const result = await m.translateTextStream('hello', 'Test', (chunk, reset) => { displayed = reset ? '' : displayed + chunk; });
+    assert.equal(displayed, '正确译文');
+    assert.equal(result, '正确译文');
+    await assert.rejects(m.translateTextStream('failure', 'Test', () => {}), /未按目标语言/);
   });
   test('模型提示词使用手动配置的 Claude / MiniMax 模型', () => {
     Object.assign(m.config, m.normalizeConfig({ service: 'claude', customModel: { claude: 'claude-test' } }));
     assert.equal(JSON.parse(m.claudeMsgTemplate('test')).model, 'claude-test');
     Object.assign(m.config, m.normalizeConfig({ service: 'minimax', customModel: { minimax: 'minimax-test' } }));
     assert.equal(JSON.parse(m.minimaxTemplate('test')).model, 'minimax-test');
+  });
+  test('并发设置修改按字段合并，翻译计数沿用旧值并独立更新', async () => {
+    await globalThis.testStorage.setItem('local:config', JSON.stringify({ count: 12, service: 'custom', to: 'zh-Hans' }));
+    await globalThis.testStorage.removeItem('local:translationCount');
+    await Promise.all([
+      m.writeConfigPatch({ to: 'ja', proxy: { deepseek: 'https://gateway.example/deepseek' } }),
+      m.writeConfigPatch({ theme: 'dark', proxy: { gemini: 'https://gateway.example/gemini' } }),
+      m.writeConfigPatch({ count: 999 }),
+    ]);
+    const settings = await m.translationSettings();
+    assert.equal(settings.to, 'ja');
+    assert.equal(settings.theme, 'dark');
+    assert.equal(settings.count, 12);
+    assert.deepEqual(settings.proxy, { deepseek: 'https://gateway.example/deepseek', gemini: 'https://gateway.example/gemini' });
+
+    const originalSettings = stored.get('local:config');
+    await Promise.all([
+      m.recordTranslation(settings.count),
+      m.recordTranslation(settings.count),
+      m.writeConfigPatch({ useCache: false }),
+    ]);
+    assert.equal(stored.get('local:translationCount'), 14);
+    const after = JSON.parse(stored.get('local:config'));
+    assert.deepEqual(after, { ...JSON.parse(originalSettings), useCache: false });
+  });
+  test('MiniMax 和 Infini 的请求采用代理，模型列表沿用同一网关', async () => {
+    for (const service of ['minimax', 'infini']) {
+      const address = 'https://gateway.example/v1/chat/completions?tenant=a';
+      const settings = m.normalizeConfig({ service, proxy: { [service]: address } });
+      assert.equal(m.configuredApiAddress(settings), address);
+      assert.equal(m.modelsApiAddress(settings).href, 'https://gateway.example/v1/models?tenant=a');
+      const { request, messages } = await translateWith(service, new Response(JSON.stringify({
+        choices: [{ message: { content: '测试译文。' } }],
+      })), { proxy: { [service]: address } });
+      assert.equal(request.url, address);
+      assert.equal(messages.at(-1).result, '测试译文。');
+    }
+    const nativeInfini = m.normalizeConfig({ service: 'infini', model: { infini: 'provider/model' } });
+    assert.match(m.translationEndpoint(nativeInfini), /provider%2Fmodel/);
+    assert.equal(m.modelsApiAddress(nativeInfini).href, 'https://cloud.infini-ai.com/maas/v1/models');
+    assert.equal(m.supportsModelListing(m.normalizeConfig({ service: 'minimax', model: { minimax: 'native-model' } })), false);
+  });
+  test('缓存写满时照常返回结果，只缓存质量校验通过的最终译文', async () => {
+    const response = content => new Response(JSON.stringify({ choices: [{ message: { content } }] }));
+    const overrides = { useCache: true };
+    await m.clearTranslationCache();
+    cacheWriteFailure = true;
+    try {
+      const { messages } = await translateWith('custom', response('配额不足也能交付。'), overrides);
+      assert.equal(messages.at(-1).result, '配额不足也能交付。');
+      const cached = await m.openTranslationCache(await m.translationSettings(), 'A test sentence.');
+      assert.equal(cached.result, undefined);
+    } finally { cacheWriteFailure = false; }
+    let calls = 0;
+    await translateWith('custom', () => response(++calls === 1 ? 'Wrong' : '已纠正。'), overrides);
+    const hit = await translateWith('custom', () => assert.fail('缓存命中时不应请求服务'), overrides);
+    assert.equal(hit.messages.at(-1).result, '已纠正。');
+    assert.ok(!JSON.stringify(stored.get('local:translationCache')).includes('Wrong'));
+  });
+  test('关卡片时流式和非流式服务的网络请求都会取消', async () => {
+    for (const service of ['custom', 'claude']) {
+      const { request, messages } = await translateWith(service, ({ options, disconnect }) => {
+        disconnect();
+        assert.equal(options.signal.aborted, true);
+        return Promise.reject(options.signal.reason);
+      });
+      assert.equal(request.options.signal.aborted, true);
+      assert.deepEqual(messages, [{ ready: true }]);
+    }
+  });
+  test('收到思考或译文后重置空闲计时，首包和断流错误可区分', async () => {
+    const originalSet = globalThis.setTimeout;
+    const originalClear = globalThis.clearTimeout;
+    const timers = new Map();
+    let nextId = 0;
+    let receive;
+    globalThis.setTimeout = fn => { timers.set(++nextId, fn); return nextId; };
+    globalThis.clearTimeout = id => { timers.delete(id); };
+    m.testBrowser.runtime.connect = () => ({
+      onMessage: { addListener(fn) { receive = fn; } },
+      onDisconnect: { addListener() {} }, disconnect() {}, postMessage() {},
+    });
+    try {
+      const active = m.translateTextStream('hello', 'Test', () => {});
+      await Promise.resolve();
+      receive({ ready: true });
+      const firstTimer = nextId;
+      receive({ reasoning: true });
+      assert.equal(timers.has(firstTimer), false);
+      const reasoningTimer = nextId;
+      receive({ chunk: '结果' });
+      assert.equal(timers.has(reasoningTimer), false);
+      timers.get(nextId)();
+      await assert.rejects(active, /译文传输已中断/);
+
+      const silent = m.translateTextStream('hello', 'Test', () => {});
+      await Promise.resolve();
+      receive({ ready: true });
+      timers.get(nextId)();
+      await assert.rejects(silent, /服务迟迟未响应/);
+    } finally {
+      globalThis.setTimeout = originalSet;
+      globalThis.clearTimeout = originalClear;
+    }
+  });
+  test('升级时只清理扩展在网页上留下的历史缓存，网页其他数据保留', () => {
+    const oldWindow = globalThis.window;
+    const legacyKey = 'flcache_previous_translation-ai_source';
+    const items = new Map([[legacyKey, '旧译文'], ['flLastSessionTimestamp', '1'], ['site-setting', 'keep']]);
+    globalThis.window = {
+      localStorage: {
+        get length() { return items.size; },
+        key: index => [...items.keys()][index],
+        removeItem: key => items.delete(key),
+      },
+    };
+    try {
+      m.clearLegacyCache();
+      assert.deepEqual([...items], [['site-setting', 'keep']]);
+      Object.defineProperty(globalThis.window, 'localStorage', {
+        get() { throw new DOMException('Disabled on this site', 'SecurityError'); },
+      });
+      assert.doesNotThrow(m.clearLegacyCache);
+    } finally { globalThis.window = oldWindow; }
+  });
+  test('旧配置无法解析时仍能保存新的设置', async () => {
+    await globalThis.testStorage.setItem('local:config', '{invalid');
+    await m.writeConfigPatch({ to: 'fr' });
+    assert.equal((await m.translationSettings()).to, 'fr');
   });
   for (const { name, run } of tests) { await run(); console.log(`✓ ${name}`); }
   console.log(`${tests.length} regression checks passed.`);

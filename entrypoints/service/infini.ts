@@ -1,22 +1,23 @@
+import { translationEndpoint } from '../utils/endpoint';
 // 引入所需模块
 import {customModelString, services} from "../utils/option";
 import {method} from "../utils/constant";
 import {commonMsgTemplate} from "@/entrypoints/utils/template";
-import {config} from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 
-async function infini(message: any) {
+async function infini(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
     // 构建请求头
     let headers = new Headers();
     headers.append('Content-Type', 'application/json');
-    headers.append('Authorization', `Bearer ${config.token[services.infini]}`);
-
-    let model = config.model[services.infini] === customModelString ? config.customModel[services.infini] : config.model[services.infini]
+    headers.append('Authorization', `Bearer ${settings.token[services.infini]}`);
 
     // 发起 fetch 请求
-    const resp = await fetch(`https://cloud.infini-ai.com/maas/${model}/nvidia/chat/completions`, {
+    const resp = await fetch(translationEndpoint(settings), {
+        signal,
         method: method.POST,
         headers: headers,
-        body: commonMsgTemplate(message.origin)
+        body: commonMsgTemplate(message.origin, settings)
     });
 
     if (resp.ok) {

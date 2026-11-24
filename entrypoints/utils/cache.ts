@@ -1,89 +1,84 @@
-import { customModelString } from "./option";
-import { config } from "@/entrypoints/utils/config";
+import { storage } from '@wxt-dev/storage';
+import type { Config } from './model';
+import { selectedModel, translationEndpoint } from './endpoint';
 import { translationPromptVersion } from './translationPrompt';
 
-const prefix = "flcache_"; // fluent read cache
-
-// 构建缓存 key
-function buildKey(message: string) {
-    const { service, model, to, customModel } = config;
-    const selectedModel = model[service] === customModelString ? customModel[service] : model[service];
-    // 前缀_服务_模型_目标语言_消息
-    return [prefix, translationPromptVersion, service, selectedModel, to, config.system_role[service], config.user_role[service], config.custom, config.newApiUrl, config.azureOpenaiEndpoint, config.proxy[service], 'translation-ai', message].join('_');
+interface CacheEntry {
+    key: string;
+    expiresAt: number;
+    result: string;
 }
 
-export const cache = {
-    // 存入缓存并设置过期时间
-    set(set: Set<any>, key: any, expire: number) {
-        // 如果禁用缓存，则不执行任何操作
-        if (!config.useCache) return;
-        
-        set.add(key);
-        if (expire >= 0) {
-            setTimeout(() => set.delete(key), expire);
-        }
-    },
+const cacheKey = 'local:translationCache';
+const maxEntries = 128;
+const maxBytes = 1024 * 1024;
+const ttl = 24 * 60 * 60 * 1000;
+const encoder = new TextEncoder();
+let generation = 0;
+let queue = Promise.resolve();
 
-    // local 系列为特化的缓存方法，用于操作翻译缓存
-    localSet(key: string, value: string) {
-        // 如果禁用缓存，则不执行任何操作
-        if (!config.useCache) return;
-        
-        localStorage.setItem(buildKey(key), value);
-    },
+function enqueue<T>(run: () => Promise<T>) {
+    const result = queue.then(run);
+    queue = result.then(() => {}, () => {});
+    return result;
+}
 
-    localSetDual(key: string, value: string) {
-        // 如果禁用缓存，则不执行任何操作
-        if (!config.useCache) return;
-        
-        this.localSet(value, key);
-        this.localSet(key, value);
-    },
+async function readEntries() {
+    const entries = await storage.getItem<CacheEntry[]>(cacheKey);
+    return (Array.isArray(entries) ? entries : []).filter(entry => entry?.expiresAt > Date.now());
+}
 
-    localGet(origin: string) {
-        // 如果禁用缓存，则始终返回 null
-        if (!config.useCache) return null;
-        
-        return localStorage.getItem(buildKey(origin));
-    },
+async function hashKey(settings: Config, origin: string) {
+    const { service } = settings;
+    const input = JSON.stringify([
+        translationPromptVersion, service, translationEndpoint(settings), selectedModel(settings),
+        settings.from, settings.to, settings.system_role[service], settings.user_role[service],
+        settings.robot_id[service], settings.token[service], settings.ak, settings.sk,
+        settings.tencentSecretId, settings.tencentSecretKey, origin,
+    ]);
+    const digest = await crypto.subtle.digest('SHA-256', encoder.encode(input));
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
-    localRemove(origin: string) {
-        const key = buildKey(origin);
-        const result = localStorage.getItem(key);
-        localStorage.removeItem(key);
-        if (result) {
-            localStorage.removeItem(buildKey(result));
-        }
-    },
-
-    // 24h 清理一次缓存（每次页面打开即 main.js 时都应该调用）
-    cleaner() {
-        const lastSessionTimestamp = localStorage.getItem('flLastSessionTimestamp');
-        const currentTime = Date.now();
-
-        if (!lastSessionTimestamp || currentTime - parseInt(lastSessionTimestamp) > 24 * 3600000) {
-            this.clean();
-            localStorage.setItem('flLastSessionTimestamp', currentTime.toString());
-        }
-    },
-
-    // 清除当前 url.host 的翻译缓存
-    clean() {
-        const keysToDelete = [];
-        // 收集所有要删除的键
-        for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (key && key.startsWith(prefix)) keysToDelete.push(key);
-        }
-        // 批量删除
-        keysToDelete.forEach(key => localStorage.removeItem(key));
+export async function openTranslationCache(settings: Config, origin: string) {
+    if (!settings.useCache) return;
+    const requestGeneration = generation;
+    try {
+        const key = await hashKey(settings, origin);
+        const result = await enqueue(async () => {
+            const entries = await readEntries();
+            if (requestGeneration === generation) return entries.find(entry => entry.key === key)?.result;
+        });
+        return {
+            result,
+            store(translation: string) {
+                if (!translation || translation === origin || requestGeneration !== generation) return;
+                void enqueue(async () => {
+                    if (requestGeneration !== generation) return;
+                    const entry = { key, expiresAt: Date.now() + ttl, result: translation };
+                    let bytes = encoder.encode(JSON.stringify(entry)).byteLength + 2;
+                    if (bytes > maxBytes) return;
+                    const entries = [entry];
+                    for (const previous of await readEntries()) {
+                        if (previous.key === key) continue;
+                        bytes += encoder.encode(JSON.stringify(previous)).byteLength + 1;
+                        if (entries.length >= maxEntries || bytes > maxBytes) break;
+                        entries.push(previous);
+                    }
+                    await storage.setItem(cacheKey, entries);
+                }).catch(() => {});
+            },
+        };
+    } catch {
+        // Translation remains available if extension storage is unavailable.
     }
-};
+}
 
-// 用于节点序列化
-export function stringifyNode(node: any): string {
-    const serializer = new XMLSerializer();
-    let outerHTML = serializer.serializeToString(node);
-    // 移除多余的空白符
-    return outerHTML.replace(/\s{2,}/g, ' ').trim();
+export function invalidatePendingCacheWrites() {
+    generation++;
+}
+
+export function clearTranslationCache() {
+    invalidatePendingCacheWrites();
+    return enqueue(() => storage.removeItem(cacheKey));
 }

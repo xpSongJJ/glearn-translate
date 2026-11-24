@@ -7,12 +7,14 @@
 </template>
 
 <script lang="ts" setup>
-import { inject, computed } from 'vue';
-import { config } from '@/entrypoints/utils/config';
+import { inject, computed, onBeforeUnmount, ref } from 'vue';
+import { config, watchTranslationCount } from '@/entrypoints/utils/config';
 import type { Ref } from 'vue';
 const version = process.env.VUE_APP_VERSION;
 const showAdvanced = inject<Ref<boolean>>('showAdvanced')!;
-const computedCount = computed(() => config.count);
+const translationCount = ref<number>();
+onBeforeUnmount(watchTranslationCount(count => { translationCount.value = count; }));
+const computedCount = computed(() => translationCount.value ?? config.count);
 </script>
 
 <style scoped>

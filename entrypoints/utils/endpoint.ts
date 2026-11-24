@@ -2,16 +2,27 @@ import type { Config } from './model';
 import { urls } from './constant';
 import { services, customModelString, defaultOption } from './option';
 
+export function selectedModel(settings: Config): string {
+    const { service, model, customModel } = settings;
+    return (model[service] === customModelString ? customModel[service] : model[service]) || '';
+}
+
 export function defaultApiAddress(settings: Config): string {
-    if (settings.service === services.custom) return defaultOption.custom;
-    if (settings.service === services.newapi) return defaultOption.newApiUrl;
-    // Azure addresses depend on the user's resource and deployment.
-    if (settings.service === services.azureOpenai) return '';
-    if (settings.service === services.gemini) {
-        const model = settings.model[settings.service] === customModelString ? settings.customModel[settings.service] : settings.model[settings.service];
+    const service = settings.service;
+    if (service === services.custom) return defaultOption.custom;
+    if (service === services.newapi) return defaultOption.newApiUrl;
+    if (service === services.azureOpenai) return '';
+    const model = selectedModel(settings);
+    if (service === services.gemini) {
         return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || '{model}')}:generateContent`;
     }
-    return typeof urls[settings.service] === 'string' ? urls[settings.service] : '';
+    if (service === services.infini) {
+        return model ? `https://cloud.infini-ai.com/maas/${encodeURIComponent(model)}/nvidia/chat/completions` : '';
+    }
+    if (service === services.minimax) {
+        return model ? `https://api.minimax.chat/v1/text/${encodeURIComponent(model)}` : '';
+    }
+    return typeof urls[service] === 'string' ? urls[service] : '';
 }
 
 export function configuredApiAddress(settings: Config): string {
@@ -21,11 +32,11 @@ export function configuredApiAddress(settings: Config): string {
     return settings.proxy[settings.service] || defaultApiAddress(settings);
 }
 
-export function setApiAddress(settings: Config, value: string) {
-    if (settings.service === services.custom) settings.custom = value;
-    else if (settings.service === services.newapi) settings.newApiUrl = value;
-    else if (settings.service === services.azureOpenai) settings.azureOpenaiEndpoint = value;
-    else settings.proxy[settings.service] = value === defaultApiAddress(settings) ? '' : value;
+export function apiAddressPatch(settings: Config, value: string) {
+    if (settings.service === services.custom) return { custom: value };
+    if (settings.service === services.newapi) return { newApiUrl: value };
+    if (settings.service === services.azureOpenai) return { azureOpenaiEndpoint: value };
+    return { proxy: { [settings.service]: value === defaultApiAddress(settings) ? '' : value } };
 }
 
 export function newApiEndpoint(baseUrl: string): string {
@@ -37,11 +48,6 @@ export function newApiEndpoint(baseUrl: string): string {
 }
 
 export function translationEndpoint(settings: Config): string {
-    const model = settings.model[settings.service] === customModelString ? settings.customModel[settings.service] : settings.model[settings.service];
-    if (settings.service === services.infini) return `https://cloud.infini-ai.com/maas/${model}/nvidia/chat/completions`;
-    if (settings.service === services.minimax) return `https://api.minimax.chat/v1/text/${model}`;
-    if (settings.service === services.custom) return settings.custom;
-    if (settings.service === services.newapi) return newApiEndpoint(settings.newApiUrl);
-    if (settings.service === services.azureOpenai) return settings.azureOpenaiEndpoint;
-    return settings.proxy[settings.service] || urls[settings.service];
+    const address = configuredApiAddress(settings);
+    return settings.service === services.newapi ? newApiEndpoint(address) : address.trim();
 }

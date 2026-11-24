@@ -1,24 +1,112 @@
-import { generateToken } from './service/zhipu';
 import { defineBackground } from 'wxt/utils/define-background';
 import { browser } from 'wxt/browser';
-import { openaiSSEStream } from './utils/sse';
-import { getConfigurationError, contentPostHandler } from './utils/check';
-import { translationEndpoint } from './utils/endpoint';
+import { _service, type TranslationRequest } from './service/_service';
+import { generateToken } from './service/zhipu';
 import { copyInBackground } from './utils/backgroundClipboard';
-import {_service} from "@/entrypoints/service/_service";
-import {config, configReady, saveConfig} from "@/entrypoints/utils/config";
-import {defaultOption, services} from "@/entrypoints/utils/option";
-import {commonMsgTemplate, deepseekMsgTemplate, qwenMsgTemplate, minimaxTemplate, zhipuMsgTemplate} from "@/entrypoints/utils/template";
-import {resolveTargetLanguage} from './utils/common';
-import {translateWithQualityCheck} from './utils/translationQuality';
+import { clearTranslationCache, invalidatePendingCacheWrites, openTranslationCache } from './utils/cache';
+import { getConfigurationError, contentPostHandler } from './utils/check';
+import {
+    initializeConfig, recordTranslation, translationSettings, writeConfigPatch, type ConfigPatch,
+} from './utils/config';
+import { resolveTargetLanguage } from './utils/common';
+import { translationEndpoint } from './utils/endpoint';
+import type { Config } from './utils/model';
+import { defaultOption, services } from './utils/option';
+import { openaiSSEStream } from './utils/sse';
+import { commonMsgTemplate, deepseekMsgTemplate, minimaxTemplate, qwenMsgTemplate, zhipuMsgTemplate } from './utils/template';
+import { translateWithQualityCheck } from './utils/translationQuality';
+
+const streamingServices = new Set<string>([
+    services.openai, services.azureOpenai, services.moonshot, services.baichuan,
+    services.lingyi, services.jieyue, services.groq, services.huanYuan,
+    services.doubao, services.siliconCloud, services.openrouter, services.grok,
+    services.deepseek, services.custom, services.newapi, services.zhipu,
+    services.qwen, services.infini, services.minimax,
+]);
+
+const templates: Record<string, typeof commonMsgTemplate> = {
+    [services.deepseek]: deepseekMsgTemplate,
+    [services.qwen]: qwenMsgTemplate,
+    [services.minimax]: minimaxTemplate,
+    [services.zhipu]: zhipuMsgTemplate,
+};
+
+type StreamUpdate = { chunk: string } | { reasoning: true } | { reset: true };
+
+async function streamTranslation(
+    origin: string, settings: Config, signal: AbortSignal, send: (update: StreamUpdate) => void,
+) {
+    const service = settings.service;
+    const template = templates[service] || commonMsgTemplate;
+    const body = { ...JSON.parse(template(origin, settings)), stream: true };
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    if (service === services.azureOpenai) {
+        headers.set('api-key', settings.token[service]);
+    } else {
+        const token = service === services.zhipu ? generateToken(settings.token[service]) : settings.token[service];
+        if (service === services.zhipu && !token) throw new Error('智谱 API Key 格式错误');
+        if (token) headers.set('Authorization', `Bearer ${token}`);
+    }
+    if (service === services.openrouter) {
+        headers.set('HTTP-Referer', 'https://fluent.thinkstu.com');
+        headers.set('X-Title', 'Glearn');
+    }
+
+    const url = translationEndpoint(settings);
+    const validate = (settings.user_role[service] || defaultOption.user_role) === defaultOption.user_role
+        && (settings.system_role[service] || defaultOption.system_role) === defaultOption.system_role
+        && !body.translation_options;
+    return translateWithQualityCheck({
+        origin,
+        target: resolveTargetLanguage(origin, settings.to),
+        enabled: validate,
+        onRetry: () => send({ reset: true }),
+        request: async (correction, previous) => {
+            const payload = correction ? {
+                ...body,
+                messages: [...body.messages, { role: 'assistant', content: previous }, { role: 'user', content: correction }],
+            } : body;
+            const response = await fetch(url, {
+                method: 'POST', headers, signal, body: JSON.stringify(payload),
+            });
+            if (!response.ok) {
+                const data = await response.json().catch(() => null);
+                const detail = typeof data?.error?.message === 'string' ? data.error.message : '';
+                throw new Error(`翻译失败: ${response.status} ${response.statusText}${detail ? ` — ${detail}` : ''}`);
+            }
+
+            let fullText = '';
+            if (response.headers.get('content-type')?.includes('text/event-stream')) {
+                for await (const event of openaiSSEStream(response)) {
+                    if (event.reasoning) send({ reasoning: true });
+                    if (event.content) {
+                        fullText += event.content;
+                        send({ chunk: event.content });
+                    }
+                }
+            } else {
+                const data = await response.json();
+                const content = data.choices?.[0]?.message?.content;
+                if (typeof content === 'string') fullText = content;
+            }
+            const result = contentPostHandler(fullText);
+            if (!result) throw new Error('翻译服务未返回译文');
+            return result;
+        },
+    });
+}
+
+function isTranslationRequest(value: unknown): value is TranslationRequest {
+    return typeof value === 'object' && value !== null && 'origin' in value && typeof value.origin === 'string';
+}
 
 export default defineBackground({
-    persistent: {
-        safari: false,
-    },
+    persistent: { safari: false },
     main() {
+        void initializeConfig().catch(error => console.error('Failed to initialize translation settings:', error));
+
         browser.runtime.onMessage.addListener((message: any, _sender, sendResponse) => {
-            if (message.type === 'open-settings') {
+            if (message?.type === 'open-settings') {
                 const field = ['model', 'credentials', 'configuration'].includes(message.field) ? message.field : 'configuration';
                 void browser.tabs.create({ url: browser.runtime.getURL(`/popup.html#settings-${field}`) }).then(
                     () => sendResponse({ success: true }),
@@ -26,162 +114,91 @@ export default defineBackground({
                 );
                 return true;
             }
-            if (message.type === 'copy-translation' && typeof message.text === 'string') {
+            if (message?.type === 'copy-translation' && typeof message.text === 'string') {
                 void copyInBackground(message.text).then(
                     () => sendResponse({ success: true }),
                     error => sendResponse({ success: false, error: error instanceof Error ? error.message : '复制失败' }),
                 );
                 return true;
             }
-            if (typeof message.origin !== 'string') return;
+            if (message?.type === 'update-config' && message.patch && typeof message.patch === 'object' && !Array.isArray(message.patch)) {
+                const patch = message.patch as ConfigPatch;
+                void writeConfigPatch(patch).then(
+                    () => {
+                        if (patch.useCache === false) invalidatePendingCacheWrites();
+                        sendResponse({ success: true });
+                    },
+                    () => sendResponse({ success: false }),
+                );
+                return true;
+            }
+            if (message?.type === 'clear-translation-cache') {
+                void clearTranslationCache().then(
+                    () => sendResponse({ success: true }),
+                    () => sendResponse({ success: false }),
+                );
+                return true;
+            }
+            if (!isTranslationRequest(message)) return;
             void (async () => {
-                await configReady;
-                const error = getConfigurationError();
+                const settings = await translationSettings();
+                const error = getConfigurationError(settings);
                 if (error) throw new Error(error);
-                config.count++;
-                void saveConfig().catch(error => console.error('Failed to save translation count:', error));
-                return _service[config.service](message);
+                void recordTranslation(settings.count);
+                return _service[settings.service](message, settings);
             })().then(sendResponse, error => sendResponse({ error: error instanceof Error ? error.message : '翻译失败' }));
             return true;
         });
 
-        // 处理流式翻译请求（端口通信）
-        const streamingServices = [
-            services.openai, services.azureOpenai, services.moonshot, services.baichuan,
-            services.lingyi, services.jieyue, services.groq, services.huanYuan,
-            services.doubao, services.siliconCloud, services.openrouter, services.grok,
-            services.deepseek, services.custom, services.newapi, services.zhipu,
-            services.qwen, services.infini, services.minimax,
-        ];
-        
-        browser.runtime.onConnect.addListener((port) => {
+        browser.runtime.onConnect.addListener(port => {
             if (port.name !== 'translate-stream') return;
-            
-            // 握手：告知 content 端端口已就绪
-            port.postMessage({ ready: true });
-            
-            port.onMessage.addListener(async (message: any) => {
-                await configReady;
-                const configurationError = getConfigurationError();
-                if (configurationError) {
-                    port.postMessage({ error: configurationError, done: true });
-                    return;
-                }
-                const svc = config.service;
-                config.count++;
-                void saveConfig().catch(error => console.error('Failed to save translation count:', error));
-                
-                // 仅流式兼容服务走流式路径，其余回退
-                if (!streamingServices.includes(svc)) {
-                    // 回退到非流式
-                    try {
-                        const result = await _service[svc](message);
-                        port.postMessage({ chunk: result, done: true });
-                    } catch (err) {
-                        port.postMessage({ error: err instanceof Error ? err.message : String(err), source: 'service', done: true });
-                    }
-                    return;
-                }
-                
-                const controller = new AbortController();
-                const abort = () => controller.abort();
-                port.onDisconnect.addListener(abort);
+            const controller = new AbortController();
+            const { signal } = controller;
+            const abort = () => controller.abort();
+            port.onDisconnect.addListener(abort);
+
+            let started = false;
+            port.onMessage.addListener(async (message: unknown) => {
+                if (started || signal.aborted || !isTranslationRequest(message)) return;
+                started = true;
                 try {
-                    // 构建请求体
-                    let body: string;
-                    if (svc === services.deepseek) {
-                        body = deepseekMsgTemplate(message.origin);
-                    } else if (svc === services.qwen) {
-                        body = qwenMsgTemplate(message.origin);
-                    } else if (svc === services.minimax) {
-                        body = minimaxTemplate(message.origin);
-                    } else if (svc === services.zhipu) {
-                        body = zhipuMsgTemplate(message.origin);
-                    } else {
-                        body = commonMsgTemplate(message.origin);
+                    const settings = await translationSettings();
+                    signal.throwIfAborted();
+                    const configurationError = getConfigurationError(settings);
+                    if (configurationError) {
+                        port.postMessage({ error: configurationError, done: true });
+                        return;
                     }
-                    
-                    // 注入 stream: true
-                    const bodyObj = JSON.parse(body);
-                    bodyObj.stream = true;
-                    
-                    // 构建请求头和 URL
-                    const headers = new Headers({
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${config.token[svc]}`
-                    });
-                    
-                    if (svc === services.openrouter) {
-                        headers.append('HTTP-Referer', 'https://fluent.thinkstu.com');
-                        headers.append('X-Title', 'Glearn');
+
+                    const cached = await openTranslationCache(settings, message.origin);
+                    signal.throwIfAborted();
+                    if (cached?.result) {
+                        port.postMessage({ result: cached.result, done: true });
+                        return;
                     }
-                    
-                    if (svc === services.zhipu) {
-                        const token = generateToken(config.token[svc]);
-                        if (!token) throw new Error('智谱 API Key 格式错误');
-                        headers.set('Authorization', `Bearer ${token}`);
-                    }
-                    if (svc === services.azureOpenai) {
-                        headers.delete('Authorization');
-                        headers.set('api-key', config.token[svc]);
-                    }
-                    const url = translationEndpoint(config);
-                    // Validate defaults only: custom prompts and dedicated MT
-                    // payloads may intentionally use a different output format.
-                    const validate = (config.user_role[svc] || defaultOption.user_role) === defaultOption.user_role
-                        && (config.system_role[svc] || defaultOption.system_role) === defaultOption.system_role
-                        && !bodyObj.translation_options;
-                    const result = await translateWithQualityCheck({
-                        origin: message.origin,
-                        target: resolveTargetLanguage(message.origin, config.to),
-                        enabled: validate,
-                        onRetry: () => port.postMessage({ reset: true }),
-                        request: async (correction, previous) => {
-                            const payload = correction ? {
-                                ...bodyObj,
-                                messages: [...bodyObj.messages, { role: 'assistant', content: previous }, { role: 'user', content: correction }],
-                            } : bodyObj;
-                            const resp = await fetch(url, {
-                                method: 'POST', headers, signal: controller.signal, body: JSON.stringify(payload),
-                            });
-                            if (!resp.ok) {
-                                const data = await resp.json().catch(() => null);
-                                const detail = typeof data?.error?.message === 'string' ? data.error.message : '';
-                                throw new Error(`翻译失败: ${resp.status} ${resp.statusText}${detail ? ` — ${detail}` : ''}`);
-                            }
-                            let fullText = '';
-                            if (!resp.headers.get('content-type')?.includes('text/event-stream')) {
-                                const data = await resp.json();
-                                const content = data.choices?.[0]?.message?.content;
-                                if (typeof content !== 'string' || !content.trim()) throw new Error('翻译服务未返回译文');
-                                fullText = content;
-                                port.postMessage({ chunk: contentPostHandler(content) });
-                            } else {
-                                for await (const event of openaiSSEStream(resp)) {
-                                    if (event.reasoning) port.postMessage({ reasoning: true });
-                                    if (event.content) {
-                                        fullText += event.content;
-                                        port.postMessage({ chunk: event.content, done: false });
-                                    }
-                                }
-                            }
-                            if (!fullText.trim()) throw new Error('翻译服务未返回译文');
-                            return contentPostHandler(fullText);
-                        },
-                    });
+
+                    void recordTranslation(settings.count);
+                    const result = streamingServices.has(settings.service)
+                        ? await streamTranslation(message.origin, settings, signal, update => {
+                            if (!signal.aborted) port.postMessage(update);
+                        })
+                        : await _service[settings.service](message, settings, signal);
+                    signal.throwIfAborted();
+                    if (typeof result !== 'string' || !result.trim()) throw new Error('翻译服务未返回译文');
+
+                    cached?.store(result);
                     port.postMessage({ result, done: true });
                 } catch (error) {
-                    if (controller.signal.aborted) return;
-                    console.error('Streaming translation error:', error);
-                    port.postMessage({
+                    if (!signal.aborted) port.postMessage({
                         error: error instanceof Error ? error.message : String(error),
                         source: 'service',
-                        done: true
+                        done: true,
                     });
                 } finally {
                     port.onDisconnect.removeListener(abort);
                 }
             });
+            port.postMessage({ ready: true });
         });
-    }
+    },
 });

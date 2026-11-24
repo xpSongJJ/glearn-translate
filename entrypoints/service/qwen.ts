@@ -1,22 +1,25 @@
+import { translationEndpoint } from '../utils/endpoint';
 import {services} from "../utils/option";
-import {method, urls} from "../utils/constant";
+import {method} from "../utils/constant";
 import {qwenMsgTemplate} from "../utils/template";
-import {config} from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 
 // 文档：https://help.aliyun.com/zh/dashscope/developer-reference/qwen-api-details
-async function qwen(message: any) {
+async function qwen(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
     // 构建请求头
     let headers = new Headers();
     headers.append('Content-Type', 'application/json');
-    headers.append('Authorization', `Bearer ${config.token[services.qwen]}`);
+    headers.append('Authorization', `Bearer ${settings.token[services.qwen]}`);
 
     // 判断是否使用代理
-    let url: string = config.proxy[config.service] ? config.proxy[config.service] : urls[services.qwen]
+    let url: string = translationEndpoint(settings);
 
     const resp = await fetch(url, {
+        signal,
         method: method.POST,
         headers: headers,
-        body: qwenMsgTemplate(message.origin)
+        body: qwenMsgTemplate(message.origin, settings)
     });
 
     if (resp.ok) {

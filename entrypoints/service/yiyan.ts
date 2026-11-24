@@ -1,29 +1,31 @@
 import {services, customModelString} from "../utils/option";
 import {yiyanMsgTemplate} from "../utils/template";
 import {method, urls} from "../utils/constant";
-import {config} from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 
 // ERNIE-Bot 4.0 模型，模型定价页面：https://console.bce.baidu.com/qianfan/chargemanage/list
 // api 文档中心：https://cloud.baidu.com/doc/WENXINWORKSHOP/s/clntwmv7t
 
 // 文心一言根据 ak, sk 获取 secret 和 expiration
-async function yiyan(message: any) {
+async function yiyan(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
 
-    let model = config.model[services.yiyan] === customModelString ? config.customModel[services.yiyan] : config.model[services.yiyan]
+    let model = settings.model[services.yiyan] === customModelString ? settings.customModel[services.yiyan] : settings.model[services.yiyan]
     // model 参数转换
     if (model === "ERNIE-Bot 4.0") model = "completions_pro"
     else if (model === "ERNIE-Bot") model = "completions"
     else if (model === "ERNIE-Speed-8K") model = "ernie_speed"
     else if (model === "ERNIE-Speed-128K") model = "ernie-speed-128k"
 
-    const secret = await getSecret();
+    const secret = await getSecret(settings, signal);
     const url = `https://aip.baidubce.com/rpc/2.0/ai_custom/v1/wenxinworkshop/chat/${model}?access_token=${secret}`;
 
     // 发起 fetch 请求
     const resp = await fetch(url, {
+        signal,
         method: method.POST,
         headers: {'Content-Type': 'application/json'},
-        body: yiyanMsgTemplate(message.origin)
+        body: yiyanMsgTemplate(message.origin, settings)
     });
 
     if (resp.ok) {
@@ -36,35 +38,20 @@ async function yiyan(message: any) {
     }
 }
 
-async function getSecret() {
-    let secret, expiration;
-    config.extra[services.yiyan] && ({secret, expiration} = config.extra[services.yiyan]);
+let savedToken: { ak: string; sk: string; value: string; expiresAt: number } | undefined;
 
-    // 检查 secret 是否存在且未过期
-    if (secret && config.ak && config.sk && expiration > Date.now()) return secret;
-
-    // 构建请求参数
-    let params = new URLSearchParams({
-        'grant_type': 'client_credentials',
-        'client_id': config.ak,
-        'client_secret': config.sk,
-    });
-
-    // 发起 fetch 请求
-    const resp = await fetch(urls[config.service].tokenUrl, {
-        method: method.POST,
-        body: params
-    });
-
-    const res = await resp.json();
-    if (resp.ok && res.access_token) {
-        // 获取有效时间范围，有效期30天（单位秒），需 x1000 转换为毫秒
-        let expiration = new Date().getTime() + res.expires_in * 1000;
-        // 缓存 secret 和 expiration
-        config.extra[services.yiyan] = {secret: res.access_token, expiration: expiration};
-        storage.setItem('local:config', JSON.stringify(config));
-        return res.access_token;
-    } else throw new Error(res.error_description || '文心一言获取 token 失败');
+async function getSecret({ ak, sk }: Config, signal?: AbortSignal) {
+    if (savedToken?.ak === ak && savedToken.sk === sk && savedToken.expiresAt > Date.now()) {
+        return savedToken.value;
+    }
+    const params = new URLSearchParams({ grant_type: 'client_credentials', client_id: ak, client_secret: sk });
+    const response = await fetch(urls[services.yiyan].tokenUrl, { method: method.POST, body: params, signal });
+    const result = await response.json();
+    if (!response.ok || typeof result.access_token !== 'string' || !result.access_token) {
+        throw new Error(result.error_description || '文心一言获取 token 失败');
+    }
+    savedToken = { ak, sk, value: result.access_token, expiresAt: Date.now() + result.expires_in * 1000 };
+    return savedToken.value;
 }
 
 export default yiyan;

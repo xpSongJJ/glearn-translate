@@ -1,22 +1,24 @@
-import { newApiEndpoint } from '../utils/endpoint';
-import { method, urls } from "../utils/constant";
+import { translationEndpoint } from '../utils/endpoint';
+import { method } from "../utils/constant";
 import {commonMsgTemplate, deepseekMsgTemplate} from "../utils/template";
-import { config } from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 import { contentPostHandler } from "@/entrypoints/utils/check";
 
-async function newapi(message: any) {
+async function newapi(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
     try {
         const headers = new Headers({
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${config.token[config.service]}`
+            'Authorization': `Bearer ${settings.token[settings.service]}`
         });
 
-        const url = newApiEndpoint(config.newApiUrl);
+        const url = translationEndpoint(settings);
 
         const resp = await fetch(url, {
+            signal,
             method: method.POST,
             headers,
-            body: commonMsgTemplate(message.origin)
+            body: commonMsgTemplate(message.origin, settings)
         });
 
         if (!resp.ok) {

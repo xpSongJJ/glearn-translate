@@ -15,8 +15,8 @@ pnpm install
 pnpm build
 ```
 
-- **Chrome / Edge**: enable developer mode in the extensions page and load `.output/chrome-mv3`.
-- **Firefox**: run `pnpm build:firefox` and temporarily load `.output/firefox-mv2/manifest.json` through `about:debugging`. Reload it after closing the browser.
+- **Chrome / Edge**: enable developer mode in the extensions page and load `output/chrome-mv3`.
+- **Firefox**: run `pnpm build:firefox` and temporarily load `output/firefox-mv2/manifest.json` through `about:debugging`. Reload it after closing the browser.
 
 After updates, reload the extension and refresh existing webpages.
 
@@ -46,6 +46,6 @@ Use `pnpm dev:firefox` for Firefox development. For browser tests, run `pnpm bui
 
 ---
 
-The extension is free and open source; AI providers may charge for usage. Settings and credentials stay in the current browser. Translation text and prompts go to the configured AI service, with credentials used for authentication. Cached translations are stored locally.
+The extension is free and open source; AI providers may charge for usage. Settings and credentials stay in the current browser. Translation text and prompts go to the configured AI service, with credentials used for authentication. Cached translations are stored in the extension's local storage.
 
 Based on [FluentRead](https://github.com/Bistutu/FluentRead) · [GPL-3.0](./LICENSE) · [FAQ](./docs/faq.md)

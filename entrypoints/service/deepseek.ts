@@ -1,21 +1,24 @@
-import { method, urls } from "../utils/constant";
+import { translationEndpoint } from '../utils/endpoint';
+import { method } from "../utils/constant";
 import { deepseekMsgTemplate } from "../utils/template";
-import { config } from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 import { contentPostHandler } from "@/entrypoints/utils/check";
 
-async function deepseek(message: any) {
+async function deepseek(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
     try {
         const headers = new Headers({
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${config.token[config.service]}`
+            'Authorization': `Bearer ${settings.token[settings.service]}`
         });
 
-        const url = config.proxy[config.service] || urls[config.service];
+        const url = translationEndpoint(settings);
 
         const resp = await fetch(url, {
+            signal,
             method: method.POST,
             headers,
-            body: deepseekMsgTemplate(message.origin)
+            body: deepseekMsgTemplate(message.origin, settings)
         });
 
         if (!resp.ok) {

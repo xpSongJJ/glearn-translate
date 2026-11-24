@@ -1,6 +1,8 @@
+import { translationEndpoint } from '../utils/endpoint';
 import { customModelString } from "../utils/option";
 import { method } from "../utils/constant";
-import { config } from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 import { detectlang, resolveTargetLanguage } from "../utils/common";
 
 // 混元翻译大模型支持的语言代码映射
@@ -90,18 +92,18 @@ async function createHunyuanSignature(requestPayload: string, timestamp: number,
     return authorization;
 }
 
-async function hunyuanTranslation(message: any) {
+async function hunyuanTranslation(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
     try {
         console.log('🔄 混元翻译开始处理:', message.origin);
         
         // 从配置中获取 SecretId 和 SecretKey
-        const secretId = config.tencentSecretId?.trim();
-        const secretKey = config.tencentSecretKey?.trim();
+        const secretId = settings.tencentSecretId?.trim();
+        const secretKey = settings.tencentSecretKey?.trim();
         
         console.log('🔑 密钥配置状态:', { 
             hasSecretId: !!secretId, 
             hasSecretKey: !!secretKey,
-            service: config.service 
+            service: settings.service
         });
         
         if (!secretId || !secretKey) {
@@ -116,21 +118,21 @@ async function hunyuanTranslation(message: any) {
         // 转换语言代码
         // 对于自动检测，使用Glearn内置的语言检测
         let sourceLang: string;
-        if (config.from === 'auto') {
+        if (settings.from === 'auto') {
             const detectedLang = detectlang(message.origin.replace(/[\s\u3000]/g, ''));
             sourceLang = languageMap[detectedLang] || detectedLang;
             console.log('🔍 语言检测结果:', { detectedLang, mappedSource: sourceLang });
         } else {
-            sourceLang = languageMap[config.from] || config.from;
+            sourceLang = languageMap[settings.from] || settings.from;
         }
         
-        const resolvedTargetLanguage = resolveTargetLanguage(message.origin, config.to);
+        const resolvedTargetLanguage = resolveTargetLanguage(message.origin, settings.to);
         const targetLang = languageMap[resolvedTargetLanguage] || resolvedTargetLanguage;
         
         console.log('🌐 语言映射结果:', { 
-            originalFrom: config.from, 
+            originalFrom: settings.from,
             mappedSource: sourceLang,
-            originalTo: config.to,
+            originalTo: settings.to,
             mappedTarget: targetLang 
         });
         
@@ -145,7 +147,7 @@ async function hunyuanTranslation(message: any) {
         }
         
         // 获取模型配置，默认使用 hunyuan-translation
-        const model = config.model[config.service] === customModelString ? config.customModel[config.service] : config.model[config.service];
+        const model = settings.model[settings.service] === customModelString ? settings.customModel[settings.service] : settings.model[settings.service];
         
         // 构建请求体
         const requestBody: any = {
@@ -173,11 +175,12 @@ async function hunyuanTranslation(message: any) {
         const authorization = await createHunyuanSignature(requestBodyStr, timestamp, secretId, secretKey);
         
         // 判断是否使用代理
-        const url = config.proxy[config.service] || 'https://hunyuan.tencentcloudapi.com/';
+        const url = translationEndpoint(settings);
         
         console.log('📤 混元翻译请求:', { url, requestBody, timestamp });
         
         const response = await fetch(url, {
+            signal,
             method: method.POST,
             headers: {
                 'Content-Type': 'application/json; charset=utf-8',
@@ -218,7 +221,7 @@ async function hunyuanTranslation(message: any) {
         throw new Error('腾讯混元翻译返回格式异常');
         
     } catch (error) {
-        console.error('腾讯混元翻译服务调用失败:', error);
+        if (!signal?.aborted) console.error('腾讯混元翻译服务调用失败:', error);
         throw error;
     }
 }

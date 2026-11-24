@@ -10,14 +10,14 @@
         @close="closeTranslation" @retry="translate" @configure="openSettings" @refresh="reloadPanel" />
       <div class="primary-settings">
         <label class="setting-row"><span>目标语言</span>
-          <el-select v-model="config.to" :empty-values="[null, undefined]" aria-label="目标语言" :disabled="loading">
+          <el-select v-model="targetLanguage" :empty-values="[null, undefined]" aria-label="目标语言" :disabled="loading">
             <el-option v-for="item in options.to" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </label>
         <div class="setting-row"><span id="theme-label">主题</span>
           <div class="theme-segments" role="radiogroup" aria-labelledby="theme-label">
             <label v-for="item in themeChoices" :key="item.value" class="theme-segment">
-              <input v-model="config.theme" type="radio" name="theme" :value="item.value" />
+              <input v-model="theme" type="radio" name="theme" :value="item.value" />
               <span>{{ item.label }}</span>
             </label>
           </div>
@@ -28,7 +28,7 @@
               <el-button class="icon-action clear-cache" :icon="Delete" :loading="clearingCache" text
                 aria-label="清除翻译缓存" @click="clearCache" />
             </el-tooltip>
-            <el-switch v-model="config.useCache" aria-label="缓存译文" />
+            <el-switch v-model="useCache" aria-label="缓存译文" />
           </div>
         </div>
       </div>
@@ -41,7 +41,7 @@
       <h2>模型 API</h2>
       <div class="settings-fields">
         <label>AI 服务
-          <el-select v-model="config.service" filterable aria-label="AI 服务">
+          <el-select v-model="serviceChoice" filterable aria-label="AI 服务">
             <el-option v-for="item in options.services" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </label>
@@ -54,18 +54,18 @@
           </div>
         </label>
         <label v-if="servicesType.isUseToken(config.service)">API Key
-          <el-input v-model="config.token[config.service]" type="password" show-password
+          <el-input v-model="apiKey" type="password" show-password
             :placeholder="config.service === services.custom ? '本地服务可留空' : '填写 API Key'" />
         </label>
         <template v-if="servicesType.isUseAkSk(config.service)">
-          <label>API Key<el-input v-model="config.ak" type="password" show-password /></label>
-          <label>Secret Key<el-input v-model="config.sk" type="password" show-password /></label>
+          <label>API Key<el-input v-model="accessKey" type="password" show-password /></label>
+          <label>Secret Key<el-input v-model="secretKey" type="password" show-password /></label>
         </template>
         <template v-if="servicesType.isTencent(config.service)">
-          <label>Secret ID<el-input v-model="config.tencentSecretId" /></label>
-          <label>Secret Key<el-input v-model="config.tencentSecretKey" type="password" show-password /></label>
+          <label>Secret ID<el-input v-model="tencentSecretId" /></label>
+          <label>Secret Key<el-input v-model="tencentSecretKey" type="password" show-password /></label>
         </template>
-        <label v-if="servicesType.isCoze(config.service)">机器人 ID<el-input v-model="config.robot_id[config.service]" /></label>
+        <label v-if="servicesType.isCoze(config.service)">机器人 ID<el-input v-model="robotId" /></label>
         <template v-if="servicesType.isUseModel(config.service)">
           <label>模型
             <div class="model-controls">
@@ -113,13 +113,15 @@ import { ElMessage, ElTooltip, type InputInstance } from 'element-plus';
 import { Delete, QuestionFilled, Refresh, RefreshLeft } from '@element-plus/icons-vue';
 import { browser } from 'wxt/browser';
 import TranslationCard from './TranslationCard.vue';
-import { config, configReady, saveConfig } from '@/entrypoints/utils/config';
+import { config, configReady, editConfig, type ConfigPatch } from '@/entrypoints/utils/config';
+import type { Config } from '@/entrypoints/utils/model';
 import { customModelString, defaultOption, options, services, servicesType } from '@/entrypoints/utils/option';
-import { fetchModels } from '@/entrypoints/utils/modelFetcher';
+import { fetchModels, supportsModelListing } from '@/entrypoints/utils/modelFetcher';
 import { getConfigurationError } from '@/entrypoints/utils/check';
-import { newApiEndpoint, configuredApiAddress, defaultApiAddress, setApiAddress } from '@/entrypoints/utils/endpoint';
+import { apiAddressPatch, configuredApiAddress, defaultApiAddress, selectedModel } from '@/entrypoints/utils/endpoint';
 import { translateTextStream } from '@/entrypoints/utils/translateApi';
-import { cache } from '@/entrypoints/utils/cache';
+import { clearLegacyCache } from '@/entrypoints/utils/legacyCache';
+import { extensionRuntime } from '@/entrypoints/utils/runtime';
 
 const showAdvanced = inject<Ref<boolean>>('showAdvanced')!;
 const ready = ref(false);
@@ -136,10 +138,46 @@ let translationController: AbortController | undefined;
 const loadingModels = ref(false);
 const modelError = ref('');
 const saveError = ref('');
+let modelRequest: AbortController | undefined;
+async function saveEdit(patch: ConfigPatch) {
+  try {
+    await editConfig(patch);
+    saveError.value = '';
+    return true;
+  } catch {
+    saveError.value = '保存失败，请重试';
+    return false;
+  }
+}
+function setting<K extends keyof ConfigPatch>(key: K) {
+  return computed({
+    get: () => config[key],
+    set: (value: Config[K]) => { void saveEdit({ [key]: value }); },
+  });
+}
+function serviceSetting(key: 'token' | 'robot_id') {
+  return computed({
+    get: () => config[key][config.service] || '',
+    set: (value: string) => { void saveEdit({ [key]: { [config.service]: value } }); },
+  });
+}
+const targetLanguage = setting('to');
+const theme = setting('theme');
+const useCache = setting('useCache');
+const serviceChoice = setting('service');
+const accessKey = setting('ak');
+const secretKey = setting('sk');
+const tencentSecretId = setting('tencentSecretId');
+const tencentSecretKey = setting('tencentSecretKey');
+const apiKey = serviceSetting('token');
+const robotId = serviceSetting('robot_id');
 const activePrompt = ref<'system' | 'user'>('system');
 const promptValue = computed({
   get: () => (activePrompt.value === 'system' ? config.system_role : config.user_role)[config.service],
-  set: (value: string) => { (activePrompt.value === 'system' ? config.system_role : config.user_role)[config.service] = value; },
+  set: (value: string) => {
+    const key = activePrompt.value === 'system' ? 'system_role' : 'user_role';
+    void saveEdit({ [key]: { [config.service]: value } });
+  },
 });
 const shortcutsLearned = ref(true);
 const shortcutStorageKey = 'textTranslationShortcutsLearned';
@@ -151,16 +189,18 @@ const userPromptHint = '支持 {{to}}（目标语言）与 {{origin}}（原文�
 const configurationError = computed(() => getConfigurationError());
 const canTranslate = computed(() => ready.value && !loading.value && !!text.value.trim());
 const hasApiAddress = computed(() => servicesType.isUseProxy(config.service) || servicesType.isUseCustomUrl(config.service));
-const apiAddress = computed({ get: () => configuredApiAddress(config), set: value => setApiAddress(config, value) });
+const apiAddress = computed({
+  get: () => configuredApiAddress(config),
+  set: value => { void saveEdit(apiAddressPatch(config, value)); },
+});
 const apiAddressModified = computed(() => !!defaultApiAddress(config) && apiAddress.value !== defaultApiAddress(config));
 const apiAddressPlaceholder = computed(() => config.service === services.azureOpenai
   ? 'https://…/chat/completions?api-version=…' : config.service === services.newapi
     ? 'https://example.com 或完整接口地址' : '填写完整 API 地址');
-function resetApiAddress() { setApiAddress(config, defaultApiAddress(config)); }
+function resetApiAddress() { apiAddress.value = defaultApiAddress(config); }
 const modelChoice = computed({
-  get: () => config.model[config.service] === customModelString
-    ? config.customModel[config.service] || '' : config.model[config.service] || '',
-  set: (value: string) => { config.model[config.service] = value.trim(); },
+  get: () => selectedModel(config),
+  set: (value: string) => { void saveEdit({ model: { [config.service]: value.trim() } }); },
 });
 const modelList = computed(() => {
   let cached: string[] = [];
@@ -168,31 +208,29 @@ const modelList = computed(() => {
   if (!Array.isArray(cached)) cached = [];
   return [...new Set([...cached.filter(item => typeof item === 'string' && item.trim() && item !== customModelString), ...(modelChoice.value ? [modelChoice.value] : [])])];
 });
-const canFetchModels = computed(() => !servicesType.isTencent(config.service) && config.service !== services.azureOpenai);
+const canFetchModels = computed(() => supportsModelListing(config));
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 const applyTheme = () => document.documentElement.classList.toggle('dark', config.theme === 'dark' || (config.theme === 'auto' && media.matches));
 media.addEventListener('change', applyTheme);
 watch(() => config.theme, applyTheme, { immediate: true });
-watch(() => config.service, () => { modelError.value = ''; });
+watch([serviceChoice, apiAddress, apiKey, accessKey, secretKey], () => {
+  modelRequest?.abort();
+  modelError.value = '';
+});
 watch([ready, showAdvanced], ([loaded, advanced]) => {
   if (loaded && !advanced) void nextTick(() => translationInput.value?.focus());
 }, { flush: 'post' });
 
-let persisted = '';
-let stopSaving: (() => void) | undefined;
 configReady.then(() => {
-  persisted = JSON.stringify(config);
   ready.value = true;
+  clearLegacyCache();
   if (window.location.hash.startsWith('#settings-')) void openSettings(window.location.hash.slice('#settings-'.length));
-  stopSaving = watch(config, async () => {
-    const serialized = JSON.stringify(config);
-    if (serialized === persisted) return;
-    persisted = serialized;
-    try { await saveConfig(); saveError.value = ''; }
-    catch { persisted = ''; saveError.value = '保存失败，请重试'; }
-  }, { deep: true });
 });
-onBeforeUnmount(() => { translationController?.abort(); stopSaving?.(); media.removeEventListener('change', applyTheme); });
+onBeforeUnmount(() => {
+  translationController?.abort();
+  modelRequest?.abort();
+  media.removeEventListener('change', applyTheme);
+});
 
 function handleInputKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
@@ -214,7 +252,6 @@ async function translate() {
   translatedOrigin.value = text.value.trim(); cardVisible.value = true;
   loading.value = true; result.value = ''; error.value = '';
   try {
-    await saveConfig();
     const translated = await translateTextStream(translatedOrigin.value, '文本翻译', (chunk, reset) => {
       if (id === translationId) result.value = reset ? '' : result.value + chunk;
     }, undefined, controller.signal);
@@ -244,20 +281,26 @@ function reloadPanel() { window.location.reload(); }
 async function refreshModels() {
   if (loadingModels.value) return;
   const service = config.service;
+  const controller = new AbortController();
+  modelRequest = controller;
   loadingModels.value = true; modelError.value = '';
   try {
-    const endpoint = service === services.custom ? config.custom : service === services.newapi ? newApiEndpoint(config.newApiUrl) : config.proxy[service];
-    const list = await fetchModels(service, { token: config.token[service] || '', proxy: endpoint, ak: config.ak, sk: config.sk });
+    const list = await fetchModels(config, controller.signal);
+    if (controller.signal.aborted || service !== config.service) return;
     if (!list?.length) throw new Error('无法获取模型列表，请检查密钥和地址，或手动填写模型名称');
-    config.cachedModels[service] = JSON.stringify(list);
+    await saveEdit({ cachedModels: { [service]: JSON.stringify(list) } });
   } catch (err) {
-    if (service === config.service) modelError.value = err instanceof Error ? err.message : '获取失败，请手动填写模型名称';
-  } finally { loadingModels.value = false; }
+    if (!controller.signal.aborted && service === config.service) {
+      modelError.value = err instanceof Error ? err.message : '获取失败，请手动填写模型名称';
+    }
+  } finally {
+    modelRequest = undefined;
+    loadingModels.value = false;
+  }
 }
-function resetPrompts() {
-  if (activePrompt.value === 'system') config.system_role[config.service] = defaultOption.system_role;
-  else config.user_role[config.service] = defaultOption.user_role;
-  ElMessage.success('已恢复默认提示词');
+async function resetPrompts() {
+  const key = activePrompt.value === 'system' ? 'system_role' : 'user_role';
+  if (await saveEdit({ [key]: { [config.service]: defaultOption[key] } })) ElMessage.success('已恢复默认提示词');
 }
 function handlePromptTabKeydown(event: KeyboardEvent) {
   if (!(event.target instanceof HTMLElement) || event.target.getAttribute('role') !== 'tab') return;
@@ -271,9 +314,8 @@ async function clearCache() {
   if (clearingCache.value) return;
   clearingCache.value = true;
   try {
-    cache.clean();
-    const tabs = await browser.tabs.query({});
-    await Promise.allSettled(tabs.filter(tab => tab.id).map(tab => browser.tabs.sendMessage(tab.id!, { type: 'clearCache' })));
+    const response = await extensionRuntime().sendMessage({ type: 'clear-translation-cache' });
+    if (!response?.success) throw new Error('清除缓存失败');
     ElMessage.success('翻译缓存已清除');
   } catch { ElMessage.error('清除缓存失败，请重试'); }
   finally { clearingCache.value = false; }

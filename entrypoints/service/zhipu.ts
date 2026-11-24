@@ -1,14 +1,16 @@
-import {method, urls} from "../utils/constant";
+import { translationEndpoint } from '../utils/endpoint';
+import {method} from "../utils/constant";
 import {services} from "../utils/option";
 import {commonMsgTemplate} from "../utils/template";
 import HmacSHA256 from 'crypto-js/hmac-sha256';
 import Base64 from 'crypto-js/enc-base64';
-import {config} from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 
 
 // 文档参考：https://open.bigmodel.cn/dev/api#nosdk
-async function zhipu(message: any) {
-    const secret = generateToken(config.token[services.zhipu]);
+async function zhipu(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
+    const secret = generateToken(settings.token[services.zhipu]);
     if (!secret) throw new Error('智谱 API Key 格式错误');
 
     // 构建请求头
@@ -17,10 +19,11 @@ async function zhipu(message: any) {
     headers.append('Authorization', `Bearer ${secret}`);
 
     // 发起 fetch 请求
-    const resp = await fetch(urls[services.zhipu], {
+    const resp = await fetch(translationEndpoint(settings), {
+        signal,
         method: method.POST,
         headers: headers,
-        body: commonMsgTemplate(message.origin)
+        body: commonMsgTemplate(message.origin, settings)
     });
 
     if (resp.ok) {

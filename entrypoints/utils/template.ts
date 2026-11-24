@@ -1,12 +1,13 @@
 // 消息模板工具
 import {customModelString, defaultOption, services} from "./option";
-import {config} from "@/entrypoints/utils/config";
+import {config} from './config';
+import type { Config } from './model';
 import {getPromptTargetLanguage, isDefaultTargetLanguage, resolveTargetLanguage} from "@/entrypoints/utils/common";
 import {selectionFormatInstruction} from './translationPrompt';
 
-function fillUserPrompt(origin: string): string {
-    const template = config.user_role[config.service] || defaultOption.user_role;
-    const target = getPromptTargetLanguage(origin, config.to);
+function fillUserPrompt(origin: string, settings: Config): string {
+    const template = settings.user_role[settings.service] || defaultOption.user_role;
+    const target = getPromptTargetLanguage(origin, settings.to);
     // One pass prevents selected text such as "{{to}}" from becoming a directive.
     const filled = template.replace(/\{\{(to|origin)\}\}/g, (_, key: string) =>
         key === 'to' ? target : template === defaultOption.user_role ? JSON.stringify(origin) : origin);
@@ -15,21 +16,21 @@ function fillUserPrompt(origin: string): string {
         ? filled.replace(marker, () => selectionFormatInstruction(origin, target) + marker)
         : filled;
     // Custom prompts receive the same concrete smart-mode target as defaults.
-    return isDefaultTargetLanguage(config.to)
+    return isDefaultTargetLanguage(settings.to)
         ? `Intelligent mode resolved target language: ${target}. Translate into this language; do not redetect or reverse the translation direction.\n\n` + prompt
         : prompt;
 }
 
 // openai 格式的消息模板（通用模板）
-export function commonMsgTemplate(origin: string) {
+export function commonMsgTemplate(origin: string, settings = config) {
     // 检测是否使用自定义模型
-    let model = config.model[config.service] === customModelString ? config.customModel[config.service] : config.model[config.service]
+    let model = settings.model[settings.service] === customModelString ? settings.customModel[settings.service] : settings.model[settings.service]
 
     // 删除模型名称中的中文括号及其内容，如"gpt-4（推荐）" -> "gpt-4"
     model = model.replace(/（.*）/g, "");
 
-    let system = config.system_role[config.service] || defaultOption.system_role;
-    let user = fillUserPrompt(origin);
+    let system = settings.system_role[settings.service] || defaultOption.system_role;
+    let user = fillUserPrompt(origin, settings);
 
     return JSON.stringify({
         'model': model,
@@ -47,15 +48,15 @@ export function commonMsgTemplate(origin: string) {
 }
 
 // deepseek
-export function deepseekMsgTemplate(origin: string) {
+export function deepseekMsgTemplate(origin: string, settings = config) {
     // 检测是否使用自定义模型
-    let model = config.model[config.service] === customModelString ? config.customModel[config.service] : config.model[config.service]
+    let model = settings.model[settings.service] === customModelString ? settings.customModel[settings.service] : settings.model[settings.service]
 
     // 删除模型名称中的中文括号及其内容，如"gpt-4（推荐）" -> "gpt-4"
     model = model.replace(/（.*）/g, "");
 
-    let system = config.system_role[config.service] || defaultOption.system_role;
-    let user = fillUserPrompt(origin);
+    let system = settings.system_role[settings.service] || defaultOption.system_role;
+    let user = fillUserPrompt(origin, settings);
 
     const payload: any = {
         'model': model,
@@ -73,8 +74,8 @@ export function deepseekMsgTemplate(origin: string) {
 }
 
 // gemini
-export function geminiMsgTemplate(origin: string) {
-    let user = fillUserPrompt(origin);
+export function geminiMsgTemplate(origin: string, settings = config) {
+    let user = fillUserPrompt(origin, settings);
 
     return JSON.stringify({
         "contents": [
@@ -84,14 +85,14 @@ export function geminiMsgTemplate(origin: string) {
 }
 
 // claude
-export function claudeMsgTemplate(origin: string) {
-    let model = config.model[services.claude] === customModelString ? config.customModel[services.claude] : config.model[services.claude];
+export function claudeMsgTemplate(origin: string, settings = config) {
+    let model = settings.model[services.claude] === customModelString ? settings.customModel[services.claude] : settings.model[services.claude];
     if (model === "claude-3-5-haiku") model = "claude-3-5-haiku-20241022";
     else if (model === "claude-3-5-sonnet") model = "claude-3-5-sonnet-20241022";
     else if (model === "claude-3-opus") model = "claude-3-opus-20240229";
 
-    let system = config.system_role[config.service] || defaultOption.system_role;
-    let user = fillUserPrompt(origin);
+    let system = settings.system_role[settings.service] || defaultOption.system_role;
+    let user = fillUserPrompt(origin, settings);
 
     return JSON.stringify({
         model: model,
@@ -105,11 +106,11 @@ export function claudeMsgTemplate(origin: string) {
 }
 
 // 通义千问
-export function qwenMsgTemplate(origin: string) {
-    let model = config.model[config.service] === customModelString ? config.customModel[config.service] : config.model[config.service]
+export function qwenMsgTemplate(origin: string, settings = config) {
+    let model = settings.model[settings.service] === customModelString ? settings.customModel[settings.service] : settings.model[settings.service]
     const normalTemplate = () => {
-        let system = config.system_role[config.service] || defaultOption.system_role;
-        let user = fillUserPrompt(origin);
+        let system = settings.system_role[settings.service] || defaultOption.system_role;
+        let user = fillUserPrompt(origin, settings);
 
         return JSON.stringify({
             "model": model,
@@ -131,7 +132,7 @@ export function qwenMsgTemplate(origin: string) {
             {value: "fr"},
             {value: "ru"},
         ]
-        let targetItem = langMap.find(i => i.value === resolveTargetLanguage(origin, config.to)) || langMap[0]
+        let targetItem = langMap.find(i => i.value === resolveTargetLanguage(origin, settings.to)) || langMap[0]
         let targetLang = targetItem.target || targetItem.value
         return JSON.stringify({
             "model": model,
@@ -149,8 +150,8 @@ export function qwenMsgTemplate(origin: string) {
 }
 
 // 文心一言
-export function yiyanMsgTemplate(origin: string) {
-    let user = fillUserPrompt(origin);
+export function yiyanMsgTemplate(origin: string, settings = config) {
+    let user = fillUserPrompt(origin, settings);
 
     return JSON.stringify({
         'temperature': 0.2,
@@ -161,13 +162,13 @@ export function yiyanMsgTemplate(origin: string) {
     })
 }
 
-export function minimaxTemplate(origin: string) {
+export function minimaxTemplate(origin: string, settings = config) {
 
-    let system = config.system_role[config.service] || defaultOption.system_role;
-    let user = fillUserPrompt(origin);
+    let system = settings.system_role[settings.service] || defaultOption.system_role;
+    let user = fillUserPrompt(origin, settings);
 
     return JSON.stringify({
-        model: config.model[config.service] === customModelString ? config.customModel[config.service] : config.model[config.service],
+        model: settings.model[settings.service] === customModelString ? settings.customModel[settings.service] : settings.model[settings.service],
         stream: false,
         temperature: 0.2,
         messages: [
@@ -177,13 +178,13 @@ export function minimaxTemplate(origin: string) {
     })
 }
 
-export function cozeTemplate(origin: string) {
+export function cozeTemplate(origin: string, settings = config) {
 
-    let system = config.system_role[config.service] || defaultOption.system_role;
-    let user = fillUserPrompt(origin);
+    let system = settings.system_role[settings.service] || defaultOption.system_role;
+    let user = fillUserPrompt(origin, settings);
 
     return JSON.stringify({
-        bot_id: config.robot_id[config.service],
+        bot_id: settings.robot_id[settings.service],
         user: "Glearn",
         query: system + user,
         stream: false
@@ -191,12 +192,12 @@ export function cozeTemplate(origin: string) {
 }
 
 // 智谱清言
-export function zhipuMsgTemplate(origin: string) {
-    let model = config.model[config.service] === customModelString ? config.customModel[config.service] : config.model[config.service];
+export function zhipuMsgTemplate(origin: string, settings = config) {
+    let model = settings.model[settings.service] === customModelString ? settings.customModel[settings.service] : settings.model[settings.service];
     model = model.replace(/（.*）/g, "");
 
-    let system = config.system_role[config.service] || defaultOption.system_role;
-    let user = fillUserPrompt(origin);
+    let system = settings.system_role[settings.service] || defaultOption.system_role;
+    let user = fillUserPrompt(origin, settings);
 
     return JSON.stringify({
         'model': model,

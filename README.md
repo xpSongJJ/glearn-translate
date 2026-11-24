@@ -15,8 +15,8 @@ pnpm install
 pnpm build
 ```
 
-- **Chrome / Edge**：在扩展管理页开启开发者模式，加载 `.output/chrome-mv3`。
-- **Firefox**：运行 `pnpm build:firefox`，在 `about:debugging` 中临时加载 `.output/firefox-mv2/manifest.json`，关闭浏览器后需重新加载。
+- **Chrome / Edge**：在扩展管理页开启开发者模式，加载 `output/chrome-mv3`。
+- **Firefox**：运行 `pnpm build:firefox`，在 `about:debugging` 中临时加载 `output/firefox-mv2/manifest.json`，关闭浏览器后需重新加载。
 
 更新后，重新加载扩展并刷新已打开的网页。
 
@@ -46,6 +46,6 @@ Firefox 开发使用 `pnpm dev:firefox`；浏览器验证先运行 `pnpm build`�
 
 ---
 
-插件开源免费，AI 服务可能计费。配置与密钥保存在当前浏览器，翻译文本及提示词发送至配置的 AI 服务，密钥用于鉴权。缓存启用时，译文保存在本地。
+插件开源免费，AI 服务可能计费。配置与密钥保存在当前浏览器，翻译文本及提示词发送至配置的 AI 服务，密钥用于鉴权。缓存启用时，译文保存在扩展的本地存储。
 
 基于 [FluentRead](https://github.com/Bistutu/FluentRead) 修改 · [GPL-3.0](./LICENSE) · [常见问题](./docs/faq.md)

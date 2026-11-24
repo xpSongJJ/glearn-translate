@@ -1,17 +1,19 @@
-import {method, urls} from "../utils/constant";
+import { translationEndpoint } from '../utils/endpoint';
+import {method} from "../utils/constant";
 import {commonMsgTemplate} from "../utils/template";
-import {config} from "@/entrypoints/utils/config";
+import type { Config } from "../utils/model";
+import type { TranslationRequest } from "./_service";
 import {contentPostHandler} from "@/entrypoints/utils/check";
 
-async function azureOpenai(message: any) {
+async function azureOpenai(message: TranslationRequest, settings: Config, signal?: AbortSignal) {
     try {
         // 验证必要的配置
-        const apiKey = config.token[config.service];
+        const apiKey = settings.token[settings.service];
         if (!apiKey || apiKey.trim() === '') {
             throw new Error('Azure OpenAI API Key 未配置，请在设置中输入有效的 API Key');
         }
 
-        const endpoint = config.azureOpenaiEndpoint;
+        const endpoint = translationEndpoint(settings);
         if (!endpoint || endpoint.trim() === '') {
             throw new Error('Azure OpenAI 端点地址未配置，请在设置中输入完整的端点地址');
         }
@@ -27,9 +29,10 @@ async function azureOpenai(message: any) {
         });
                 
         const resp = await fetch(endpoint, {
+            signal,
             method: method.POST,
             headers,
-            body: commonMsgTemplate(message.origin)
+            body: commonMsgTemplate(message.origin, settings)
         });
 
         if (!resp.ok) {
