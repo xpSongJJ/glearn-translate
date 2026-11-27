@@ -9,10 +9,10 @@
 import { ref, provide } from 'vue'
 import Main from "../../components/Main.vue";
 import Footer from "../../components/Footer.vue";
-import '../../styles/theme.css';
-// Element Plus 基础与暗色变量
+// Element Plus 基础与暗色变量（先引入，确保自定义主题变量生效）
 import 'element-plus/theme-chalk/base.css';
 import 'element-plus/theme-chalk/dark/css-vars.css';
+import '../../styles/theme.css';
 
 const showAdvanced = ref(window.location.hash.startsWith('#settings-'));
 provide('showAdvanced', showAdvanced);
@@ -20,21 +20,32 @@ provide('showAdvanced', showAdvanced);
 </script>
 
 <style scoped>
-.popup-shell { display: flex; flex-direction: column; max-height: 600px; }
-.popup-content { padding: 12px; min-height: 0; overflow-y: auto; }
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+.popup-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: 600px;
+  background: var(--fr-bg-color);
 }
-
-::-webkit-scrollbar-thumb {
-  background: #ddd;
-  border-radius: 3px;
+.popup-content {
+  padding: 12px 14px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--fr-scrollbar-thumb) transparent;
 }
-
-::-webkit-scrollbar-track {
-  background: #f5f5f5;
-  border-radius: 3px;
+.popup-content::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.popup-content::-webkit-scrollbar-thumb {
+  background: var(--fr-scrollbar-thumb);
+  border-radius: 999px;
+}
+.popup-content::-webkit-scrollbar-thumb:hover {
+  background: var(--fr-scrollbar-thumb-hover);
+}
+.popup-content::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .footer-bar {

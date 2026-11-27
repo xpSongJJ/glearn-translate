@@ -1,20 +1,24 @@
 <template>
   <div class="translator" v-if="ready">
     <template v-if="!showAdvanced">
-      <el-input ref="translationInput" id="translation-text" v-model="text" type="textarea" :autosize="{ minRows: 1, maxRows: 6 }" resize="none"
-        aria-label="待翻译文本" placeholder="输入或粘贴文本" :disabled="loading"
-        @keydown="handleInputKeydown" />
+      <div class="input-shell" :class="{ 'has-clear': !!text && !loading }">
+        <el-input ref="translationInput" id="translation-text" v-model="text" type="textarea" :autosize="{ minRows: 1, maxRows: 6 }" resize="none"
+          aria-label="待翻译文本" placeholder="输入或粘贴文本" :disabled="loading"
+          @keydown="handleInputKeydown" />
+        <button v-if="text && !loading" type="button" class="clear-input-btn" aria-label="清空输入" title="清空输入" @click="clearInput">×</button>
+      </div>
       <p v-if="!shortcutsLearned" class="input-shortcuts">Enter 翻译 · Ctrl+Enter 换行</p>
       <TranslationCard v-if="cardVisible" class="popup-translation-card" :origin="translatedOrigin" :result="result"
         :loading="loading" :error="error"
         @close="closeTranslation" @retry="translate" @configure="openSettings" @refresh="reloadPanel" />
       <div class="primary-settings">
-        <label class="setting-row"><span>目标语言</span>
-          <el-select v-model="targetLanguage" :empty-values="[null, undefined]" aria-label="目标语言" :disabled="loading">
+        <label class="setting-row"><span class="setting-label">目标语言</span>
+          <el-select v-model="targetLanguage" :empty-values="[null, undefined]" :show-arrow="false" :offset="6"
+            popper-class="fr-lang-select-popper" aria-label="目标语言" :disabled="loading">
             <el-option v-for="item in options.to" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </label>
-        <div class="setting-row"><span id="theme-label">主题</span>
+        <div class="setting-row"><span id="theme-label" class="setting-label">主题</span>
           <div class="theme-segments" role="radiogroup" aria-labelledby="theme-label">
             <label v-for="item in themeChoices" :key="item.value" class="theme-segment">
               <input v-model="theme" type="radio" name="theme" :value="item.value" />
@@ -22,7 +26,7 @@
             </label>
           </div>
         </div>
-        <div class="setting-row"><span>缓存译文</span>
+        <div class="setting-row"><span class="setting-label">缓存译文</span>
           <div class="setting-actions">
             <el-tooltip content="清除翻译缓存" placement="top" :show-after="150">
               <el-button class="icon-action clear-cache" :icon="Delete" :loading="clearingCache" text
@@ -33,7 +37,8 @@
         </div>
       </div>
       <div v-if="configurationError" class="setup-tip">
-        {{ configurationError }} <el-button link type="primary" @click="showAdvanced = true">去配置</el-button>
+        <span>{{ configurationError }}</span>
+        <el-button link type="primary" @click="showAdvanced = true">去配置</el-button>
       </div>
     </template>
 
@@ -41,7 +46,8 @@
       <h2>模型 API</h2>
       <div class="settings-fields">
         <label>AI 服务
-          <el-select v-model="serviceChoice" filterable aria-label="AI 服务">
+          <el-select v-model="serviceChoice" filterable :show-arrow="false" :offset="6"
+            popper-class="fr-compact-select-popper" aria-label="AI 服务">
             <el-option v-for="item in options.services" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </label>
@@ -57,19 +63,15 @@
           <el-input v-model="apiKey" type="password" show-password
             :placeholder="config.service === services.custom ? '本地服务可留空' : '填写 API Key'" />
         </label>
-        <template v-if="servicesType.isUseAkSk(config.service)">
-          <label>API Key<el-input v-model="accessKey" type="password" show-password /></label>
-          <label>Secret Key<el-input v-model="secretKey" type="password" show-password /></label>
-        </template>
         <template v-if="servicesType.isTencent(config.service)">
           <label>Secret ID<el-input v-model="tencentSecretId" /></label>
           <label>Secret Key<el-input v-model="tencentSecretKey" type="password" show-password /></label>
         </template>
-        <label v-if="servicesType.isCoze(config.service)">机器人 ID<el-input v-model="robotId" /></label>
         <template v-if="servicesType.isUseModel(config.service)">
           <label>模型
             <div class="model-controls">
-              <el-select v-model="modelChoice" filterable allow-create default-first-option aria-label="模型" placeholder="选择或输入模型 ID">
+              <el-select v-model="modelChoice" filterable allow-create default-first-option :show-arrow="false" :offset="6"
+                popper-class="fr-compact-select-popper" aria-label="模型" placeholder="选择或输入模型 ID">
                 <el-option v-for="model in modelList" :key="model" :label="model" :value="model" />
               </el-select>
               <el-tooltip v-if="canFetchModels" content="获取模型列表" placement="top" :show-after="150">
@@ -104,7 +106,10 @@
       <p v-if="saveError" class="save-status error-text" role="status">{{ saveError }}</p>
     </template>
   </div>
-  <p v-else class="hint">正在加载设置…</p>
+  <div v-else class="loading-placeholder" role="status" aria-label="正在加载设置">
+    <div class="placeholder-bar placeholder-input" />
+    <div class="placeholder-bar placeholder-card" />
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -155,22 +160,16 @@ function setting<K extends keyof ConfigPatch>(key: K) {
     set: (value: Config[K]) => { void saveEdit({ [key]: value }); },
   });
 }
-function serviceSetting(key: 'token' | 'robot_id') {
-  return computed({
-    get: () => config[key][config.service] || '',
-    set: (value: string) => { void saveEdit({ [key]: { [config.service]: value } }); },
-  });
-}
+const apiKey = computed({
+  get: () => config.token[config.service] || '',
+  set: (value: string) => { void saveEdit({ token: { [config.service]: value } }); },
+});
 const targetLanguage = setting('to');
 const theme = setting('theme');
 const useCache = setting('useCache');
 const serviceChoice = setting('service');
-const accessKey = setting('ak');
-const secretKey = setting('sk');
 const tencentSecretId = setting('tencentSecretId');
 const tencentSecretKey = setting('tencentSecretKey');
-const apiKey = serviceSetting('token');
-const robotId = serviceSetting('robot_id');
 const activePrompt = ref<'system' | 'user'>('system');
 const promptValue = computed({
   get: () => (activePrompt.value === 'system' ? config.system_role : config.user_role)[config.service],
@@ -210,10 +209,13 @@ const modelList = computed(() => {
 });
 const canFetchModels = computed(() => supportsModelListing(config));
 const media = window.matchMedia('(prefers-color-scheme: dark)');
-const applyTheme = () => document.documentElement.classList.toggle('dark', config.theme === 'dark' || (config.theme === 'auto' && media.matches));
+const applyTheme = () => {
+  document.documentElement.classList.toggle('dark', config.theme === 'dark' || (config.theme === 'auto' && media.matches));
+  try { localStorage.setItem('glearn-theme', config.theme); } catch { /* ignore */ }
+};
 media.addEventListener('change', applyTheme);
 watch(() => config.theme, applyTheme, { immediate: true });
-watch([serviceChoice, apiAddress, apiKey, accessKey, secretKey], () => {
+watch([serviceChoice, apiAddress, apiKey], () => {
   modelRequest?.abort();
   modelError.value = '';
 });
@@ -232,6 +234,10 @@ onBeforeUnmount(() => {
   media.removeEventListener('change', applyTheme);
 });
 
+function clearInput() {
+  text.value = '';
+  void nextTick(() => translationInput.value?.focus());
+}
 function handleInputKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
@@ -323,44 +329,153 @@ async function clearCache() {
 </script>
 
 <style scoped>
-.translator { text-align: left; font-size: 14px; }
+.translator { text-align: left; font-size: 13.5px; }
+.input-shell { position: relative; }
+.input-shell.has-clear :deep(.el-textarea__inner) { padding-right: 30px; }
+.clear-input-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--fr-fill-color-light);
+  color: var(--fr-text-color-secondary);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.clear-input-btn:hover {
+  background: var(--fr-hover-color);
+  color: var(--fr-text-color-primary);
+}
+.clear-input-btn:focus-visible {
+  outline: 2px solid var(--fr-accent);
+  outline-offset: 1px;
+}
 .setting-row, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.input-shortcuts { margin: 6px 0 0; text-align: right; color: var(--el-text-color-secondary); font-size: 11px; }
-.popup-translation-card { margin-top: 12px; }
-.primary-settings { display: grid; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--el-border-color-lighter); }
+.input-shortcuts { margin: 6px 2px 0; text-align: right; color: var(--fr-text-color-secondary); font-size: 11px; }
+.popup-translation-card { margin-top: 10px; }
+.primary-settings {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--fr-surface-color);
+  border: 1px solid var(--fr-border-color-lighter);
+}
 .setting-row { min-height: 30px; }
-.setting-row .el-select { width: 190px; }
-.theme-segments { display: flex; width: 190px; padding: 3px; box-sizing: border-box; border-radius: 8px; background: var(--el-fill-color-light); }
+.setting-label { color: var(--fr-text-color-regular); font-size: 13px; font-weight: 500; }
+.setting-row .el-select { width: 186px; }
+.theme-segments {
+  display: flex;
+  width: 186px;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--fr-fill-color-light);
+  border: 1px solid var(--fr-border-color-lighter);
+}
 .theme-segment { position: relative; flex: 1; cursor: pointer; }
 .theme-segment input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.theme-segment span { display: block; padding: 5px 0; border-radius: 6px; text-align: center; font-size: 12px; color: var(--el-text-color-secondary); }
-.theme-segment input:checked + span { background: var(--el-bg-color); color: var(--el-text-color-primary); box-shadow: 0 1px 4px rgb(0 0 0 / 8%); }
-.theme-segment input:focus-visible + span { outline: 2px solid var(--el-color-primary); outline-offset: 1px; }
-.setting-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
-.icon-action { flex: 0 0 32px; width: 32px; height: 32px; padding: 6px; border-radius: 8px; color: var(--el-text-color-secondary); }
-.icon-action:hover { color: var(--el-color-primary); }
-.icon-action:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
-.icon-action :deep(.el-icon) { font-size: 16px; }
-.hint, .save-status { font-size: 12px; line-height: 1.6; color: var(--el-text-color-secondary); margin: 8px 0; }
-.setup-tip { padding: 10px; margin-top: 12px; border-radius: 6px; background: var(--el-color-warning-light-9); color: var(--el-color-warning-dark-2); font-size: 12px; }
-h2 { font-size: 12px; font-weight: 600; color: var(--el-text-color-secondary); margin: 0 0 12px; }
-.settings-fields { display: grid; gap: 12px; }
-.section-heading { margin-bottom: 12px; }
-.section-heading h2 { margin: 0; }
-.settings-fields label { display: grid; gap: 6px; font-size: 13px; }
+.theme-segment span {
+  display: block;
+  padding: 4px 0;
+  border-radius: 6px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--fr-text-color-secondary);
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+.theme-segment input:checked + span {
+  background: var(--fr-elevated-color);
+  color: var(--fr-text-color-primary);
+  font-weight: 500;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+}
+.theme-segment input:focus-visible + span { outline: 2px solid var(--fr-accent); outline-offset: 1px; }
+.setting-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.icon-action { flex: 0 0 30px; width: 30px; height: 30px; padding: 6px; border-radius: 7px; color: var(--fr-text-color-secondary); }
+.icon-action:hover { color: var(--fr-accent); }
+.icon-action:focus-visible { outline: 2px solid var(--fr-accent); outline-offset: 2px; }
+.icon-action :deep(.el-icon) { font-size: 15px; }
+.save-status { font-size: 12px; line-height: 1.6; color: var(--fr-text-color-secondary); margin: 12px 0 0; text-align: right; }
+.setup-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-top: 10px;
+  border-radius: 9px;
+  background: var(--el-color-warning-light-9);
+  border: 1px solid var(--el-color-warning-light-7);
+  color: var(--el-color-warning-dark-2);
+  font-size: 12px;
+}
+h2 {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--fr-text-color-secondary);
+  margin: 0 0 8px 2px;
+}
+.settings-fields {
+  display: grid;
+  gap: 11px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--fr-surface-color);
+  border: 1px solid var(--fr-border-color-lighter);
+}
+.section-heading { margin-bottom: 10px; }
+.settings-fields label { display: grid; gap: 5px; font-size: 12.5px; font-weight: 500; color: var(--fr-text-color-regular); }
 .prompt-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.prompt-tab { padding: 7px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--el-text-color-secondary); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
-.prompt-tab[aria-selected="true"] { background: var(--el-fill-color-light); color: var(--el-text-color-primary); font-weight: 600; }
-.prompt-tab:hover { color: var(--el-color-primary); }
-.prompt-tab:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 1px; }
-.prompt-tip { display: inline-flex; padding: 0; border: 0; background: transparent; color: var(--el-text-color-secondary); cursor: help; }
+.prompt-tab {
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fr-text-color-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.prompt-tab[aria-selected="true"] {
+  background: var(--fr-elevated-color);
+  color: var(--fr-text-color-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+.prompt-tab:hover { color: var(--fr-accent); }
+.prompt-tab:focus-visible { outline: 2px solid var(--fr-accent); outline-offset: 1px; }
+.prompt-tip { display: inline-flex; padding: 0; border: 0; background: transparent; color: var(--fr-text-color-secondary); cursor: help; }
 .prompt-tip svg { width: 14px; height: 14px; }
-.prompt-tip:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 3px; border-radius: 50%; }
-.model-controls, .address-controls { display: flex; gap: 8px; }
-.address-controls .el-input { flex: 1; min-width: 0; }
-.model-controls .el-select { flex: 1; min-width: 0; }
-.translator :deep(.el-input__wrapper), .translator :deep(.el-select__wrapper), .translator :deep(.el-textarea__inner) { border-radius: 8px; }
-.error-text { color: var(--el-color-danger); font-size: 12px; overflow-wrap: anywhere; }
-.preferences { border-top: 1px solid var(--el-border-color-lighter); margin-top: 18px; padding-top: 14px; }
-.save-status { text-align: right; margin-top: 16px; }
+.prompt-tip:focus-visible { outline: 2px solid var(--fr-accent); outline-offset: 3px; border-radius: 50%; }
+.model-controls, .address-controls { display: flex; gap: 6px; }
+.address-controls .el-input, .model-controls .el-select { flex: 1; min-width: 0; }
+.translator :deep(.el-input__wrapper),
+.translator :deep(.el-select__wrapper),
+.translator :deep(.el-textarea__inner) { border-radius: 8px; }
+.error-text { color: var(--el-color-danger); font-size: 12px; margin: 0; overflow-wrap: anywhere; }
+.preferences {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--fr-surface-color);
+  border: 1px solid var(--fr-border-color-lighter);
+}
+.loading-placeholder { display: grid; gap: 12px; }
+.placeholder-bar { border-radius: 10px; background: var(--fr-surface-color); }
+.placeholder-input { height: 34px; }
+.placeholder-card { height: 126px; }
 </style>

@@ -149,48 +149,6 @@ export function qwenMsgTemplate(origin: string, settings = config) {
 
 }
 
-// 文心一言
-export function yiyanMsgTemplate(origin: string, settings = config) {
-    let user = fillUserPrompt(origin, settings);
-
-    return JSON.stringify({
-        'temperature': 0.2,
-        'disable_search': true, // 禁用搜索
-        'messages': [
-            {"role": "user", "content": user},
-        ],
-    })
-}
-
-export function minimaxTemplate(origin: string, settings = config) {
-
-    let system = settings.system_role[settings.service] || defaultOption.system_role;
-    let user = fillUserPrompt(origin, settings);
-
-    return JSON.stringify({
-        model: settings.model[settings.service] === customModelString ? settings.customModel[settings.service] : settings.model[settings.service],
-        stream: false,
-        temperature: 0.2,
-        messages: [
-            {role: 'system', content: system},
-            {role: 'user', content: user},
-        ]
-    })
-}
-
-export function cozeTemplate(origin: string, settings = config) {
-
-    let system = settings.system_role[settings.service] || defaultOption.system_role;
-    let user = fillUserPrompt(origin, settings);
-
-    return JSON.stringify({
-        bot_id: settings.robot_id[settings.service],
-        user: "Glearn",
-        query: system + user,
-        stream: false
-    });
-}
-
 // 智谱清言
 export function zhipuMsgTemplate(origin: string, settings = config) {
     let model = settings.model[settings.service] === customModelString ? settings.customModel[settings.service] : settings.model[settings.service];

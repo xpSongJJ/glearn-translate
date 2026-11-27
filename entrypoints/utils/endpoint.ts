@@ -16,12 +16,6 @@ export function defaultApiAddress(settings: Config): string {
     if (service === services.gemini) {
         return `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || '{model}')}:generateContent`;
     }
-    if (service === services.infini) {
-        return model ? `https://cloud.infini-ai.com/maas/${encodeURIComponent(model)}/nvidia/chat/completions` : '';
-    }
-    if (service === services.minimax) {
-        return model ? `https://api.minimax.chat/v1/text/${encodeURIComponent(model)}` : '';
-    }
     return typeof urls[service] === 'string' ? urls[service] : '';
 }
 

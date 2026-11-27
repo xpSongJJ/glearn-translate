@@ -22,41 +22,49 @@ const computedCount = computed(() => translationCount.value ?? config.count);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 4px 4px 4px 8px;
+  padding: 5px 8px 5px 14px;
   font-size: 11px;
-  color: var(--el-text-color-secondary);
+  color: var(--fr-text-color-secondary);
   background: var(--fr-bg-color);
-  border-top: 1px solid var(--fr-border-color-lighter, #eee);
+  border-top: 1px solid var(--fr-border-color-lighter);
 }
 
 .status-left {
-  opacity: 0.7;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
 }
 
 .status-center {
   flex: 1;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 更多按钮 */
 .status-right {
   border: 0;
   background: transparent;
   font-family: inherit;
-  padding: 6px 10px;
-  font-size: 1em;
-  color: var(--el-text-color-regular);
+  font-weight: 500;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  color: var(--fr-text-color-regular);
+  border-radius: 6px;
   cursor: pointer;
   user-select: none;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
 }
 
 .status-right:hover {
-  color: var(--el-color-primary);
-  background: var(--el-fill-color-light);
-  border-radius: 6px;
+  color: var(--fr-accent);
+  background: var(--fr-fill-color-light);
 }
 
 .status-right:active {
-  transform: scale(0.98);
+  transform: scale(0.96);
+}
+
+.status-right:focus-visible {
+  outline: 2px solid var(--fr-accent);
+  outline-offset: 1px;
 }
 </style>

@@ -9,13 +9,9 @@ export function getConfigurationError(settings: Config = config): string {
     if (servicesType.isUseToken(service) && service !== services.custom && !settings.token[service]?.trim()) {
         return '请在“更多 → 模型 API”中填写 API Key';
     }
-    if (servicesType.isUseAkSk(service) && (!settings.ak.trim() || !settings.sk.trim())) {
-        return '请在“更多 → 模型 API”中填写 API Key 和 Secret Key';
-    }
     if (servicesType.isTencent(service) && (!settings.tencentSecretId.trim() || !settings.tencentSecretKey.trim())) {
         return '请在“更多 → 模型 API”中填写 Secret ID 和 Secret Key';
     }
-    if (servicesType.isCoze(service) && !settings.robot_id[service]?.trim()) return '请在“更多”中填写机器人 ID';
     if (servicesType.isUseModel(service)) {
         const model = settings.model[service] === customModelString ? settings.customModel[service] : settings.model[service];
         if (!model?.trim()) return '请在“更多 → 模型 API”中选择或填写模型名称';

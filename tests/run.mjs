@@ -92,8 +92,7 @@ try {
   test('多服务请求矩阵：单词、词形、短语、多语言及22种空白和标点边界', () => {
     const templates = {
       deepseek: m.deepseekMsgTemplate, custom: m.commonMsgTemplate, claude: m.claudeMsgTemplate,
-      qwen: m.qwenMsgTemplate, minimax: m.minimaxTemplate, zhipu: m.zhipuMsgTemplate,
-      gemini: m.geminiMsgTemplate, yiyan: m.yiyanMsgTemplate, cozecn: m.cozeTemplate,
+      qwen: m.qwenMsgTemplate, zhipu: m.zhipuMsgTemplate, gemini: m.geminiMsgTemplate,
     };
     let checks = 0;
     for (const [service, template] of Object.entries(templates)) {
@@ -241,6 +240,15 @@ try {
   test('无密钥的旧服务迁移后显示配置提示', () => {
     const config = m.normalizeConfig({ service: 'google' });
     assert.equal(config.service, 'deepseek'); assert.match(m.getConfigurationError(config), /API Key/);
+    const cozeConfig = m.normalizeConfig({ service: 'cozecn', token: { cozecn: 'old-coze' }, robot_id: { cozecn: 'bot-1' } });
+    assert.equal(cozeConfig.service, 'deepseek');
+    assert.equal(cozeConfig.token.cozecn, undefined);
+    assert.equal('robot_id' in cozeConfig, false);
+    const lingyiConfig = m.normalizeConfig({ service: 'lingyi', token: { lingyi: 'old-lingyi' }, ak: 'old-ak', sk: 'old-sk' });
+    assert.equal(lingyiConfig.service, 'deepseek');
+    assert.equal(lingyiConfig.token.lingyi, undefined);
+    assert.equal('ak' in lingyiConfig, false);
+    assert.equal('sk' in lingyiConfig, false);
   });
   test('配置迁移补全默认值，校正不合法值，移除旧划词模式设置', () => {
     const config = m.normalizeConfig({ service: 'openai', token: null, theme: 'invalid', disableSelectionTranslator: true, selectionTranslatorMode: 'disabled', maxConcurrentTranslations: 999 });
@@ -485,7 +493,7 @@ try {
     Object.assign(m.config, m.normalizeConfig({ service: 'claude', customModel: { claude: 'claude-test' } }));
     assert.equal(JSON.parse(m.claudeMsgTemplate('test')).model, 'claude-test');
     Object.assign(m.config, m.normalizeConfig({ service: 'minimax', customModel: { minimax: 'minimax-test' } }));
-    assert.equal(JSON.parse(m.minimaxTemplate('test')).model, 'minimax-test');
+    assert.equal(JSON.parse(m.commonMsgTemplate('test')).model, 'minimax-test');
   });
   test('并发设置修改按字段合并，翻译计数沿用旧值并独立更新', async () => {
     await globalThis.testStorage.setItem('local:config', JSON.stringify({ count: 12, service: 'custom', to: 'zh-Hans' }));
@@ -511,8 +519,8 @@ try {
     const after = JSON.parse(stored.get('local:config'));
     assert.deepEqual(after, { ...JSON.parse(originalSettings), useCache: false });
   });
-  test('MiniMax 和 Infini 的请求采用代理，模型列表沿用同一网关', async () => {
-    for (const service of ['minimax', 'infini']) {
+  test('MiniMax、无问芯穹和文心一言支持 OpenAI 兼容端点、代理和模型列表', async () => {
+    for (const service of ['minimax', 'infini', 'yiyan']) {
       const address = 'https://gateway.example/v1/chat/completions?tenant=a';
       const settings = m.normalizeConfig({ service, proxy: { [service]: address } });
       assert.equal(m.configuredApiAddress(settings), address);
@@ -523,10 +531,17 @@ try {
       assert.equal(request.url, address);
       assert.equal(messages.at(-1).result, '测试译文。');
     }
-    const nativeInfini = m.normalizeConfig({ service: 'infini', model: { infini: 'provider/model' } });
-    assert.match(m.translationEndpoint(nativeInfini), /provider%2Fmodel/);
+    const nativeInfini = m.normalizeConfig({ service: 'infini', model: { infini: 'qwen-plus' } });
+    assert.equal(m.translationEndpoint(nativeInfini), 'https://cloud.infini-ai.com/maas/v1/chat/completions');
     assert.equal(m.modelsApiAddress(nativeInfini).href, 'https://cloud.infini-ai.com/maas/v1/models');
-    assert.equal(m.supportsModelListing(m.normalizeConfig({ service: 'minimax', model: { minimax: 'native-model' } })), false);
+    const nativeMinimax = m.normalizeConfig({ service: 'minimax', model: { minimax: 'MiniMax-M3' } });
+    assert.equal(m.translationEndpoint(nativeMinimax), 'https://api.minimaxi.com/v1/chat/completions');
+    assert.equal(m.modelsApiAddress(nativeMinimax).href, 'https://api.minimaxi.com/v1/models');
+    assert.equal(m.supportsModelListing(nativeMinimax), true);
+    const nativeYiyan = m.normalizeConfig({ service: 'yiyan', model: { yiyan: 'ernie-4.5' } });
+    assert.equal(m.translationEndpoint(nativeYiyan), 'https://qianfan.baidubce.com/v2/chat/completions');
+    assert.equal(m.modelsApiAddress(nativeYiyan).href, 'https://qianfan.baidubce.com/v2/models');
+    assert.equal(m.supportsModelListing(nativeYiyan), true);
   });
   test('缓存写满时照常返回结果，只缓存质量校验通过的最终译文', async () => {
     const response = content => new Response(JSON.stringify({ choices: [{ message: { content } }] }));

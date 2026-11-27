@@ -7,10 +7,11 @@ import { mountNewApiComponent, unmountNewApiComponent } from './utils/newApi';
 export default defineContentScript({
     matches: ['<all_urls>'],
     runAt: 'document_end',
+    cssInjectionMode: 'ui',
     async main(ctx) {
         await configReady;
         clearLegacyCache();
-        mountSelectionTranslator();
+        await mountSelectionTranslator(ctx);
         mountNewApiComponent();
         ctx.onInvalidated(() => {
             unmountSelectionTranslator();

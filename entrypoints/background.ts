@@ -13,12 +13,12 @@ import { translationEndpoint } from './utils/endpoint';
 import type { Config } from './utils/model';
 import { defaultOption, services } from './utils/option';
 import { openaiSSEStream } from './utils/sse';
-import { commonMsgTemplate, deepseekMsgTemplate, minimaxTemplate, qwenMsgTemplate, zhipuMsgTemplate } from './utils/template';
+import { commonMsgTemplate, deepseekMsgTemplate, qwenMsgTemplate, zhipuMsgTemplate } from './utils/template';
 import { translateWithQualityCheck } from './utils/translationQuality';
 
 const streamingServices = new Set<string>([
     services.openai, services.azureOpenai, services.moonshot, services.baichuan,
-    services.lingyi, services.jieyue, services.groq, services.huanYuan,
+    services.yiyan, services.jieyue, services.groq, services.huanYuan,
     services.doubao, services.siliconCloud, services.openrouter, services.grok,
     services.deepseek, services.custom, services.newapi, services.zhipu,
     services.qwen, services.infini, services.minimax,
@@ -27,7 +27,6 @@ const streamingServices = new Set<string>([
 const templates: Record<string, typeof commonMsgTemplate> = {
     [services.deepseek]: deepseekMsgTemplate,
     [services.qwen]: qwenMsgTemplate,
-    [services.minimax]: minimaxTemplate,
     [services.zhipu]: zhipuMsgTemplate,
 };
 

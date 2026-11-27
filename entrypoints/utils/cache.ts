@@ -33,7 +33,7 @@ async function hashKey(settings: Config, origin: string) {
     const input = JSON.stringify([
         translationPromptVersion, service, translationEndpoint(settings), selectedModel(settings),
         settings.from, settings.to, settings.system_role[service], settings.user_role[service],
-        settings.robot_id[service], settings.token[service], settings.ak, settings.sk,
+        settings.token[service],
         settings.tencentSecretId, settings.tencentSecretKey, origin,
     ]);
     const digest = await crypto.subtle.digest('SHA-256', encoder.encode(input));

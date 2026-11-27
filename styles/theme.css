@@ -1,178 +1,213 @@
-/* 基础变量 */
+/* 设计变量（浅色默认） */
 :root {
   --fr-bg-color: #ffffff;
-  --fr-text-color: #000000;
-  --fr-border-color: #dcdfe6;
-  --fr-hover-color: #f5f7fa;
+  --fr-surface-color: #f7f8fa;
+  --fr-elevated-color: #ffffff;
   --fr-popup-bg-color: #ffffff;
-  --fr-text-color-regular: #606266;
-  --fr-text-color-primary: #303133;
-  --fr-border-color-lighter: #e4e7ed;
-  --fr-border-color-light: #dcdfe6;
-  --fr-bg-color-darker: #0a0a0a;
+  --fr-hover-color: #eef1f6;
+  --fr-fill-color-light: #f1f3f7;
+  --fr-text-color: #1f2329;
+  --fr-text-color-primary: #1f2329;
+  --fr-text-color-regular: #4b5563;
+  --fr-text-color-secondary: #6b7280;
+  --fr-border-color: #e2e6ee;
+  --fr-border-color-light: #e7ebf2;
+  --fr-border-color-lighter: #edf0f5;
+  --fr-scrollbar-thumb: rgb(15 23 42 / 16%);
+  --fr-scrollbar-thumb-hover: rgb(15 23 42 / 28%);
+  --fr-accent: #3b71fe;
+  --fr-accent-hover: #295ee8;
+  --fr-accent-soft: rgb(59 113 254 / 10%);
+
+  /* Element Plus 变量映射 */
+  --el-color-primary: var(--fr-accent);
+  --el-color-primary-light-3: #6b96ff;
+  --el-color-primary-light-5: #9cb8ff;
+  --el-color-primary-light-7: #c5d7ff;
+  --el-color-primary-light-8: #d9e5ff;
+  --el-color-primary-light-9: #eef3ff;
+  --el-color-primary-dark-2: var(--fr-accent-hover);
+  --el-bg-color: var(--fr-bg-color);
+  --el-bg-color-overlay: var(--fr-popup-bg-color);
+  --el-fill-color-blank: var(--fr-elevated-color);
+  --el-fill-color-light: var(--fr-fill-color-light);
+  --el-border-color: var(--fr-border-color);
+  --el-border-color-light: var(--fr-border-color-light);
+  --el-border-color-lighter: var(--fr-border-color-lighter);
+  --el-text-color-primary: var(--fr-text-color-primary);
+  --el-text-color-regular: var(--fr-text-color-regular);
+  --el-text-color-secondary: var(--fr-text-color-secondary);
+
   color-scheme: light;
 }
 
-/* 全局基础前景/背景，确保 Popup 与页面根节点使用变量 */
+/* 深色模式变量 */
+:root.dark {
+  --fr-bg-color: #14161a;
+  --fr-surface-color: #1c1f26;
+  --fr-elevated-color: #22262f;
+  --fr-popup-bg-color: #232732;
+  --fr-hover-color: #343b4d;
+  --fr-fill-color-light: #252933;
+  --fr-text-color: #e6e9ef;
+  --fr-text-color-primary: #e6e9ef;
+  --fr-text-color-regular: #c3c9d6;
+  --fr-text-color-secondary: #8f98aa;
+  --fr-border-color: #323744;
+  --fr-border-color-light: #2b303c;
+  --fr-border-color-lighter: #252a35;
+  --fr-scrollbar-thumb: rgb(255 255 255 / 18%);
+  --fr-scrollbar-thumb-hover: rgb(255 255 255 / 30%);
+  --fr-accent: #6b9aff;
+  --fr-accent-hover: #85adff;
+  --fr-accent-soft: rgb(107 154 255 / 16%);
+
+  --el-color-primary: var(--fr-accent);
+  --el-color-primary-light-3: #5585f0;
+  --el-color-primary-light-5: #3f66bd;
+  --el-color-primary-light-7: #2c4782;
+  --el-color-primary-light-8: #233763;
+  --el-color-primary-light-9: #1b2845;
+  --el-color-primary-dark-2: var(--fr-accent-hover);
+  --el-bg-color: var(--fr-bg-color);
+  --el-bg-color-overlay: var(--fr-popup-bg-color);
+  --el-fill-color-blank: var(--fr-elevated-color);
+  --el-fill-color-light: var(--fr-fill-color-light);
+  --el-border-color: var(--fr-border-color);
+  --el-border-color-light: var(--fr-border-color-light);
+  --el-border-color-lighter: var(--fr-border-color-lighter);
+  --el-text-color-primary: var(--fr-text-color-primary);
+  --el-text-color-regular: var(--fr-text-color-regular);
+  --el-text-color-secondary: var(--fr-text-color-secondary);
+
+  color-scheme: dark;
+}
+
 html, body, #app {
   background-color: var(--fr-bg-color);
   color: var(--fr-text-color);
 }
 
-/* 深色模式变量 */
-:root.dark {
-  --fr-bg-color: #1a1a1a;
-  --fr-text-color: #ffffff;
-  --fr-border-color: #4c4c4c;
-  --fr-hover-color: #2c2c2c;
-  --fr-popup-bg-color: #1a1a1a;
-  --fr-fill-color-blank: #1a1a1a;
-  --fr-bg-color-overlay: #1a1a1a;
-  --fr-fill-color-light: #2c2c2c;
-  --fr-component-bg-color: #1a1a1a;
-  --fr-text-color-regular: #e5eaf3;
-  --fr-text-color-primary: #e5eaf3;
-  --fr-border-color-lighter: #414243;
-  --fr-border-color-light: #4c4c4c;
-  --fr-bg-color-darker: #0a0a0a;
-  color-scheme: dark;
+/* Element Plus 细节打磨 */
+.el-select__popper.el-popper {
+  background-color: var(--fr-popup-bg-color);
+  border: 1px solid var(--fr-border-color);
+  border-radius: 10px;
+  box-shadow: 0 4px 12px rgb(15 23 42 / 8%), 0 12px 28px -4px rgb(15 23 42 / 14%);
+  overflow: hidden;
 }
 
-/* Element Plus 组件适配 */
+.dark .el-select__popper.el-popper {
+  border-color: rgb(255 255 255 / 11%);
+  box-shadow: 0 6px 16px rgb(0 0 0 / 40%), 0 14px 32px -4px rgb(0 0 0 / 58%);
+}
+
 .el-select-dropdown {
-  background-color: var(--fr-popup-bg-color) !important;
-  border-color: var(--fr-border-color) !important;
+  background-color: var(--fr-popup-bg-color);
+  border-color: transparent;
 }
 
-.el-select-dropdown__item {
-  color: var(--fr-text-color) !important;
+.el-select-dropdown__list {
+  padding: 5px;
 }
 
-.el-select-dropdown__item.hover,
-.el-select-dropdown__item:hover {
-  background-color: var(--fr-hover-color) !important;
+.el-select__popper .el-select-dropdown__item {
+  color: var(--fr-text-color);
+  height: 30px;
+  line-height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+  border-radius: 6px;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-.el-input__wrapper {
-  background-color: var(--fr-bg-color) !important;
+.el-select__popper .el-select-dropdown__item.is-hovering,
+.el-select__popper .el-select-dropdown__item:hover {
+  background-color: var(--fr-hover-color);
+  color: var(--fr-text-color-primary);
 }
 
-.el-input__inner {
-  color: var(--fr-text-color) !important;
+.el-select__popper .el-select-dropdown__item.is-selected,
+.el-select__popper .el-select-dropdown__item.selected {
+  color: var(--fr-accent);
+  background-color: var(--fr-accent-soft);
+  font-weight: 600;
 }
 
-.el-textarea__inner {
-  background-color: var(--fr-bg-color) !important;
-  color: var(--fr-text-color) !important;
+/* 目标语言 3 列紧凑胶囊网格：首项“智能”居中置顶，其余 6 种语言 3×2 居中排布，悬浮高亮与文字比例匀称 */
+.fr-lang-select-popper .el-select-dropdown__wrap {
+  max-height: 150px;
 }
 
-/* 自定义组件适配 */
-.popup-text {
-  color: var(--fr-text-color) !important;
+.fr-lang-select-popper .el-select-dropdown__list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
 }
 
-.lightblue {
-  background-color: var(--fr-bg-color) !important;
+.fr-lang-select-popper .el-select-dropdown__item {
+  height: 28px;
+  line-height: 28px;
+  padding: 0 6px;
+  text-align: center;
 }
 
-/* 折叠面板适配 */
-.el-collapse {
-  --el-collapse-header-bg-color: var(--fr-bg-color);
-  --el-collapse-content-bg-color: var(--fr-bg-color);
-  border-color: var(--fr-border-color);
+.fr-lang-select-popper .el-select-dropdown__item:first-child {
+  grid-column: 1 / -1;
+  margin-bottom: 2px;
 }
 
-.el-collapse-item__header,
-.el-collapse-item__content {
+/* 保持“智能”等有效选项在展开态下依然清晰可读，不被淡化成占位灰 */
+.primary-settings .el-select .el-select__placeholder {
   color: var(--fr-text-color);
 }
 
-/* 深色模式特殊处理（展开为标准选择器，避免无效嵌套） */
-/* 容器背景与文本 */
-.dark .el-container,
-.dark .el-header,
-.dark .el-main,
-.dark .el-footer {
-  background-color: var(--fr-bg-color) !important;
-  color: var(--fr-text-color) !important;
+.el-input__wrapper,
+.el-select__wrapper {
+  background-color: var(--fr-elevated-color);
+  box-shadow: 0 0 0 1px var(--fr-border-color) inset;
+  transition: box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
-/* 输入框和下拉菜单输入区 */
-.dark .el-input__wrapper,
-.dark .el-textarea__wrapper {
-  background-color: var(--fr-fill-color-light) !important;
-  box-shadow: 0 0 0 1px var(--fr-border-color) inset !important;
+.el-input__wrapper.is-focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--fr-accent) inset, 0 0 0 3px var(--fr-accent-soft);
 }
 
-/* 下拉菜单容器 */
-.dark .el-select-dropdown,
-.dark .el-dropdown-menu {
-  background-color: var(--fr-bg-color-overlay) !important;
-  border-color: var(--fr-border-color) !important;
+.el-input__inner,
+.el-textarea__inner {
+  color: var(--fr-text-color);
 }
 
-/* 一般按钮（非主按钮/成功按钮） */
-.dark .el-button:not(.el-button--primary):not(.el-button--success):not(.is-text):not(.is-link) {
-  background-color: var(--fr-fill-color-light) !important;
-  border-color: var(--fr-border-color) !important;
-  color: #ffffff !important;
+.el-textarea__inner {
+  background-color: var(--fr-elevated-color);
+  box-shadow: 0 0 0 1px var(--fr-border-color) inset;
+  transition: box-shadow 0.16s ease, background-color 0.16s ease;
 }
 
-/* 开关未开启色 */
+.el-textarea__inner:focus {
+  box-shadow: 0 0 0 1px var(--fr-accent) inset, 0 0 0 3px var(--fr-accent-soft);
+}
+
 .dark .el-switch {
-  --el-switch-off-color: var(--fr-fill-color-light);
+  --el-switch-off-color: #343a48;
 }
 
-/* 弹出层类组件 */
 .dark .el-tooltip__popper,
 .dark .el-message-box,
 .dark .el-dialog {
-  background-color: var(--fr-bg-color-overlay) !important;
-  border-color: var(--fr-border-color) !important;
+  background-color: var(--fr-popup-bg-color);
+  border-color: var(--fr-border-color);
 }
 
-/* 文本色适配点状控制 */
-.dark .popup-text,
-.dark .el-collapse-item__header,
-.dark .el-collapse-item__content {
-  color: var(--fr-text-color) !important;
-}
-
-/* 下拉项和分组标题在暗色下的弱化色 */
-.dark .el-select-dropdown__item.is-disabled {
-  color: rgba(255, 255, 255, 0.5) !important;
-}
-
-.dark .el-select-group__title {
-  color: rgba(255, 255, 255, 0.7) !important;
-}
-
-/* 过渡动画 */
-* {
-  transition: background-color 0.3s, color 0.3s, border-color 0.3s;
-}
-
-/* 下拉菜单分组样式 */
 .el-select-group__title {
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--el-text-color-secondary) !important;
-  background-color: var(--fr-fill-color-light);
-  border-bottom: 1px solid var(--el-border-color-light);
+  color: var(--fr-text-color-secondary);
+  background-color: var(--fr-surface-color);
+  border-bottom: 1px solid var(--fr-border-color-lighter);
   margin: 0;
   line-height: 1.5;
-}
-
-.el-select-group__wrap:not(:last-of-type) {
-  margin-bottom: 8px;
-}
-
-.el-select-group__wrap .el-select-dropdown__item {
-  padding-left: 20px;
-}
-
-.el-select-dropdown__item.selected {
-  color: var(--el-color-primary) !important;
-  font-weight: bold;
 }

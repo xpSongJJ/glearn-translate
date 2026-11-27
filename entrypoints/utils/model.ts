@@ -15,15 +15,12 @@ export class Config {
     to: string;
     service: string;
     token: IMapping;
-    ak: string;
-    sk: string;
     model: IMapping;
     customModel: IMapping;  // 自定义模型名称
     cachedModels: IMapping;  // 远程拉取的模型列表（JSON 字符串数组，按服务存储）
     proxy: IMapping;  // 代理地址
     custom: string; // 本地服务地址
     extra: IExtra;  // 额外信息（内包信息）
-    robot_id: IMapping;  // 机器人 ID（兼容 coze）
     system_role: IMapping;
     user_role: IMapping;
     count: number;  // 翻译次数
@@ -40,15 +37,12 @@ export class Config {
         this.to = defaultOption.to;
         this.service = defaultOption.service;
         this.token = {};
-        this.ak = '';
-        this.sk = '';
         this.model = Object.fromEntries([...servicesType.useModel].map(service => [service, customModelString]));
         this.customModel = {};
         this.cachedModels = {};
         this.proxy = {};
         this.custom = defaultOption.custom;
         this.extra = {};
-        this.robot_id = {};
         this.system_role = systemRoleFactory();
         this.user_role = userRoleFactory();
         this.count = 0;

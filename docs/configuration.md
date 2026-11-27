@@ -25,8 +25,8 @@ API 地址默认显示服务的官方地址，无需单独配置代理；使用�
 填写 API Key、部署端点与模型名称。端点需要包含 `/chat/completions` 和对应的 API 版本查询参数。
 使用 `api-key` 鉴权。部署模型手动填写，不提供模型列表获取。
 
-## 文心一言、腾讯混元翻译、Coze
+## 腾讯混元翻译
 
-文心一言使用 API Key / Secret Key；腾讯混元翻译使用 Secret ID / Secret Key 和模型名称；Coze 使用访问令牌与机器人 ID。
+腾讯混元翻译使用 Secret ID / Secret Key 和模型名称。
 
 配置不完整时，主界面会提示缺少的项目。
